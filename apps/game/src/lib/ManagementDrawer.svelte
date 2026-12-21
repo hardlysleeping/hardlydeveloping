@@ -34,10 +34,11 @@
     onstarter: (projectId: string) => void;
     onexport: () => void;
     onsettings: (patch: Partial<DisplaySettings>) => void;
+    exportLabel?: string;
   };
 
   let {
-    state,
+    state: studioState,
     offers,
     selectedOptional = {},
     settings,
@@ -50,6 +51,7 @@
     onstarter,
     onexport,
     onsettings,
+    exportLabel = "Export ZIP",
   }: Props = $props();
 
   const PIPELINE_LABELS: Readonly<Record<BoardStageId, string>> = {
@@ -65,10 +67,10 @@
   let dialogEl = $state<HTMLElement | null>(null);
   let closeButtonEl = $state<HTMLButtonElement | null>(null);
 
-  const board = $derived(buildBoardModel(state, offers));
-  const work = $derived(buildWorkModel(state));
+  const board = $derived(buildBoardModel(studioState, offers));
+  const work = $derived(buildWorkModel(studioState));
   const decisions = $derived(
-    buildDecisionQueue(state, offers, { selectedOptional }),
+    buildDecisionQueue(studioState, offers, { selectedOptional }),
   );
   const packs = $derived(buildPackList(activePacks, availablePacks));
   const modelStatus = $derived(buildModelStatus(offers.length));
@@ -480,7 +482,7 @@
         <section class="panel-section">
           <h4>Cash ledger</h4>
           {#if work.ledger.length}
-            <ul class="plain-list">
+            <ul class="plain-list" data-testid="drawer-ledger">
               {#each work.ledger as entry (entry.id)}
                 <li>
                   <span>{entry.dayLabel} · {entry.typeLabel}</span>
@@ -582,7 +584,7 @@
               disabled={busy || !canExport}
               onclick={onexport}
             >
-              Export ZIP
+              {exportLabel}
             </button>
           </div>
           <p class="muted small">

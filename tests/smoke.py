@@ -1,8 +1,9 @@
 """M1 vertical-slice smoke test. Run after `npm run build`.
 
 Requires Python Playwright and Chromium. It plays the persistent cafe contract
-through review, delivery, portable ZIP export, independent static serving and
-reload, on a phone viewport and checks the desktop layout too.
+through the stage popups, review, delivery, drawer ledger and portable ZIP
+export, independent static serving and reload, on a 360 px phone viewport and
+checks the desktop layout too.
 """
 from pathlib import Path
 import functools
@@ -34,27 +35,88 @@ with tempfile.TemporaryDirectory() as temp:
         browser = pw.chromium.launch(
             executable_path=os.getenv("CHROMIUM_PATH"), headless=True
         )
-        page = browser.new_page(viewport={"width": 375, "height": 812})
+        page = browser.new_page(viewport={"width": 360, "height": 800})
         page.set_default_timeout(6000)
         page_errors = []
         page.on("pageerror", lambda error: page_errors.append(str(error)))
         page.goto(origin + "/")
-        page.get_by_text("First commissions").wait_for()
+        stage = page.locator('[data-renderer="stage"], [data-renderer="room"]')
+        stage.wait_for()
+        assert stage.count() == 1
+        assert "1 on floor" in page.locator('[data-scene="staff"]').inner_text()
+        assert page.locator('[data-scene="day"]').inner_text() == "Day 1 · Bedroom"
         page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
         # Explicit new game starts the studio save with opening cash.
         page.get_by_role("button", name="New save").click()
         page.get_by_text("Started a new studio save").wait_for()
         assert "$2,500" in page.get_by_test_id("cash").inner_text()
-        stage = page.locator('[data-renderer="stage"], [data-renderer="room"]')
         stage.wait_for()
         assert stage.count() == 1
         assert "1 on floor" in page.locator('[data-scene="staff"]').inner_text()
         assert page.locator('[data-scene="day"]').inner_text() == "Day 1 · Bedroom"
 
-        # Contract + brief: accept the authored cafe brief.
-        offer = page.locator("article.offer").filter(has_text="Early Bird")
-        offer.get_by_role("button", name="Accept Early Bird").click()
+        # The default screen is the stage; the phone anchor opens an accessible
+        # dialog over it and Escape closes it, returning focus to the anchor.
+        phone = page.get_by_test_id("stage-phone")
+        phone.click()
+        popup = page.get_by_test_id("stage-popup")
+        popup.wait_for()
+        assert popup.get_attribute("role") == "dialog"
+        assert popup.get_attribute("aria-modal") == "true"
+        assert phone.get_attribute("aria-expanded") == "true"
+        popup.get_by_role("heading", name="First commissions").wait_for()
+        assert popup.locator('article[data-brief="base.cafe"]').filter(
+            has_text="Early Bird"
+        ).count() == 1
+        page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        page.keyboard.press("Escape")
+        popup.wait_for(state="detached")
+        assert (
+            page.evaluate(
+                "document.activeElement && document.activeElement.getAttribute('data-testid')"
+            )
+            == "stage-phone"
+        )
+
+        # Contract + brief: phone -> chunky offer card -> brief popup with real
+        # scope, deadline, fee, optional choice and accept action.
+        phone.click()
+        popup = page.get_by_test_id("stage-popup")
+        popup.wait_for()
+        offer = popup.locator('article[data-brief="base.cafe"]')
+        assert "2 target days" in offer.inner_text().lower()
+        assert "$850" in offer.inner_text()
+        offer.get_by_role("button", name="Open brief").click()
+        popup.get_by_role("heading", name="Early Bird").wait_for()
+        assert "Day 3 · 2 target days" in popup.inner_text()
+        assert "Fee $850 · deposit $170 · balance $680" in popup.inner_text()
+        assert "Visible opening hours" in popup.inner_text()
+        assert popup.locator('fieldset.optional input[type="checkbox"]').count() == 1
+        page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+        # Accept the authored cafe brief, then make a real effort-allocation
+        # choice with cost/risk preview (and switch back to Balanced).
+        popup.get_by_role("button", name="Accept Early Bird").click()
+        rush = popup.locator('[data-allocation="rush"]')
+        rush.wait_for()
+        balanced = popup.locator('[data-allocation="balanced"]')
+        craft = popup.locator('[data-allocation="craft"]')
+        assert balanced.get_attribute("aria-pressed") == "true"
+        assert "10 pts/day" in balanced.inner_text()
+        assert "quality 90%" in balanced.inner_text()
+        assert "deadline risk low" in balanced.inner_text()
+        assert "20 pts/day" in rush.inner_text()
+        assert "quality 80%" in rush.inner_text()
+        assert "6 pts/day" in craft.inner_text()
+        rush.click()
+        popup.locator('[data-allocation="rush"][aria-pressed="true"]').wait_for()
+        balanced = popup.locator('[data-allocation="balanced"]')
+        balanced.click()
+        popup.locator('[data-allocation="balanced"][aria-pressed="true"]').wait_for()
+
+        # Pinboard popup drives the project from the stage.
+        popup.get_by_role("button", name="Open pinboard").click()
         project = page.get_by_test_id("project")
         project.get_by_text("In development").wait_for()
         assert "$2,670" in page.get_by_test_id("cash").inner_text()
@@ -63,13 +125,14 @@ with tempfile.TemporaryDirectory() as temp:
         page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
         # Work: two explicit day ticks complete 20 work points and reach review.
+        work_time = popup.get_by_role("group", name="Work time controls")
         for _ in range(2):
-            page.get_by_role("button", name="Next day").click()
+            work_time.get_by_role("button", name="Next day").click()
         project.get_by_text("In review").wait_for()
         assert page.get_by_test_id("cash").inner_text().strip() == "$2,670"
 
         # Starter + review: real files, passing checks and a sandboxed preview.
-        page.get_by_role("button", name="Create starter & review").click()
+        project.get_by_role("button", name="Create starter & review").click()
         approve_button = project.get_by_role(
             "button", name=re.compile(r"^Approve ver_")
         )
@@ -92,6 +155,7 @@ with tempfile.TemporaryDirectory() as temp:
         preview_frame.locator("[data-testid=hours]").wait_for()
         assert "open daily" in preview_frame.locator("[data-testid=hours]").inner_text().lower()
         preview_frame.get_by_role("button", name="Drinks").click()
+        preview_frame.locator("[data-testid=menu] li").wait_for()
         assert preview_frame.locator("[data-testid=menu] li").count() == 1
         assert preview_frame.evaluate(
             "(()=>{try{return parent.document.body?'read':'read'}catch(e){return 'blocked'}})()"
@@ -108,14 +172,24 @@ with tempfile.TemporaryDirectory() as temp:
         project.get_by_role("button", name="Deliver & settle $680").click()
         project.get_by_text("Delivered & settled").wait_for()
         assert page.get_by_test_id("cash").inner_text().strip() == "$3,350"
-        ledger = page.locator(".ledger li")
-        assert ledger.count() == 2
-        assert ledger.filter(has_text="settlement").count() == 1
+        page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+
+        # Ledger and ZIP export now live behind the management drawer.
+        page.keyboard.press("Escape")
+        popup.wait_for(state="detached")
+        page.get_by_role("button", name="Menu").click()
+        drawer = page.locator("#management-drawer")
+        drawer.wait_for()
+        drawer.get_by_role("tab", name="Work").click()
+        ledger = page.get_by_test_id("drawer-ledger")
+        ledger.wait_for()
+        assert ledger.locator("li").count() == 2
+        assert ledger.filter(has_text=re.compile("settlement", re.I)).count() == 1
         assert ledger.filter(has_text="$680").count() == 1
 
-        # Export the pinned version as a portable static ZIP.
+        drawer.get_by_role("tab", name="Settings").click()
         with page.expect_download() as download_info:
-            project.get_by_role("button", name="Download ZIP again").click()
+            drawer.get_by_role("button", name="Download ZIP again").click()
         download = download_info.value
         assert download.suggested_filename == f"{version_id}.zip"
         zip_path = root / "export.zip"
@@ -138,6 +212,8 @@ with tempfile.TemporaryDirectory() as temp:
         assert "HardlyDeveloping" not in (target / "index.html").read_text()
         assert manifest["provenance"]["recipeId"] == "base.cafe"
         assert manifest["provenance"]["source"] == "starter"
+        page.keyboard.press("Escape")
+        drawer.wait_for(state="detached")
 
         # The exported folder runs on its own static server, with no game runtime.
         export_server = http.server.ThreadingHTTPServer(
@@ -151,6 +227,7 @@ with tempfile.TemporaryDirectory() as temp:
         hours = page.get_by_test_id("hours").inner_text().lower()
         assert "open daily" in hours and "7 am" in hours, repr(hours)
         page.get_by_role("button", name="Drinks").click()
+        page.locator("[data-testid=menu] li").wait_for()
         assert page.locator("[data-testid=menu] li").count() == 1
         assert "Oat latte" in page.get_by_test_id("menu").inner_text()
 
@@ -158,20 +235,31 @@ with tempfile.TemporaryDirectory() as temp:
         page.goto(origin + "/")
         page.get_by_test_id("cash").wait_for()
         assert page.get_by_test_id("cash").inner_text().strip() == "$3,350"
+        page.get_by_test_id("stage-pinboard").click()
+        popup = page.get_by_test_id("stage-popup")
+        popup.wait_for()
         project = page.get_by_test_id("project")
         project.get_by_text("Delivered & settled").wait_for()
         project.get_by_text(version_id).first.wait_for()
         assert "Day 3" in page.locator(".hud").inner_text()
+        page.keyboard.press("Escape")
+        popup.wait_for(state="detached")
         assert not page_errors, page_errors
 
-        # Desktop keeps work and results alongside; phone stays overflow-free.
+        # Desktop keeps work and results alongside; 360 px stays overflow-free.
         page.set_viewport_size({"width": 1440, "height": 900})
         columns = page.evaluate(
             "getComputedStyle(document.querySelector('.layout')).gridTemplateColumns"
         )
         assert len(columns.split()) == 2, columns
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
-        page.set_viewport_size({"width": 375, "height": 812})
+        page.get_by_test_id("stage-phone").click()
+        popup = page.get_by_test_id("stage-popup")
+        popup.wait_for()
+        page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        page.keyboard.press("Escape")
+        popup.wait_for(state="detached")
+        page.set_viewport_size({"width": 360, "height": 800})
         columns = page.evaluate(
             "getComputedStyle(document.querySelector('.layout')).gridTemplateColumns"
         )

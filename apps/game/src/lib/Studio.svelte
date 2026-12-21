@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { base } from "../../../../extensions/base/index.ts";
   import { market } from "../../../../extensions/weekend-market/index.ts";
   import { studioOffers } from "../../../../extensions/base/offers.ts";
@@ -11,13 +11,23 @@
     type DisplaySettings,
   } from "./settings.ts";
   import {
+    POPUP_FOCUSABLE_SELECTOR,
+    buildAllocationPopup,
+    buildBriefPopup,
+    buildOfferCards,
+    buildStageModel,
+    buildTimeControls,
+    buildWorkPopup,
+    type StagePopupView,
+  } from "./popups.ts";
+  import {
     activeProject,
     allocationPreview,
     cashCents,
     currentProject,
+    newStudio,
     weeklyNetCents,
     type StudioAction,
-    type StudioLedgerEntry,
     type StudioOffer,
     type StudioState,
   } from "../../../../packages/core/src/studio.ts";
@@ -57,6 +67,7 @@
     { id: base.id, version: base.version, stateVersion: 1 },
     { id: market.id, version: market.version, stateVersion: 1 },
   ];
+  const fallbackState = newStudio(42);
 
   let db: HardlyDatabase | null = null;
   let studioRepo: StudioRepository | null = null;
@@ -77,6 +88,9 @@
   let settings: DisplaySettings = $state.raw({ ...loadSettings() });
   let drawerOpen = $state(false);
   let drawerTrigger = $state<HTMLButtonElement | null>(null);
+  let popup = $state<StagePopupView | null>(null);
+  let popupTrigger = $state<HTMLElement | null>(null);
+  let popupEl = $state<HTMLElement | null>(null);
   let activePacks = $state<PackInput[]>([]);
   let stageInstance: ReturnType<typeof createStageRenderer> | null =
     $state.raw(null);
@@ -89,7 +103,22 @@
   const active = $derived(studio ? activeProject(studio) : null);
   const cash = $derived(studio ? cashCents(studio) : 0);
   const weeklyNet = $derived(studio ? weeklyNetCents(studio) : 0);
-  const ledger = $derived(studio ? [...studio.ledger].reverse() : []);
+  const stageModel = $derived(buildStageModel(studio ?? fallbackState, offers));
+  const offerCards = $derived(buildOfferCards(studio ?? fallbackState, offers));
+  const timeControls = $derived(buildTimeControls(studio ?? fallbackState));
+  const briefPopup = $derived(
+    studio && popup && popup.id === "brief"
+      ? buildBriefPopup(studio, offers, popup.briefId, selectedOptional)
+      : null,
+  );
+  const allocationPopup = $derived(
+    studio && popup && popup.id === "allocation"
+      ? buildAllocationPopup(studio, popup.projectId)
+      : null,
+  );
+  const workPopup = $derived(
+    studio && popup && popup.id === "work" ? buildWorkPopup(studio) : null,
+  );
   const previewDoc = $derived.by(() => {
     if (!currentVersion) return "";
     try {
@@ -98,9 +127,6 @@
       return "";
     }
   });
-  const currentOffer = $derived(
-    project ? (offerById.get(project.briefId) ?? null) : null,
-  );
   const activeDeveloping = $derived(
     active !== null && active.status === "developing",
   );
@@ -118,15 +144,6 @@
       deadlineRiskLabel: preview.deadlineRiskLabel,
     };
   });
-  const failedChecks = $derived(
-    project?.review
-      ? project.review.checks.filter(
-          (check) =>
-            project.requiredTestIds.includes(check.id) &&
-            check.result !== "pass",
-        ).length
-      : 0,
-  );
   const exportAvailable = $derived(
     Boolean(
       currentVersion?.id ??
@@ -284,11 +301,11 @@
     settings = saveSettings({ ...settings, ...patch });
   }
 
-  function toggleTheme() {
-    updateSettings({ theme: theme === "mint" ? "night" : "mint" });
-  }
-
   function toggleDrawer() {
+    if (!drawerOpen) {
+      popup = null;
+      cancelArmed = false;
+    }
     drawerOpen = !drawerOpen;
   }
 
@@ -307,8 +324,71 @@
     void createStarterAndReview();
   }
 
-  async function runAction(action: StudioAction, quiet = false) {
-    if (!studioRepo || !studio || busy) return;
+  function focusPopup() {
+    void tick().then(() => {
+      if (!popupEl) return;
+      const first = popupEl.querySelector<HTMLElement>(
+        POPUP_FOCUSABLE_SELECTOR,
+      );
+      (first ?? popupEl).focus();
+    });
+  }
+
+  function openPopup(view: StagePopupView, trigger: EventTarget | null = null) {
+    if (trigger instanceof HTMLElement) popupTrigger = trigger;
+    popup = view;
+    cancelArmed = false;
+    focusPopup();
+  }
+
+  function switchPopup(view: StagePopupView) {
+    popup = view;
+    cancelArmed = false;
+    focusPopup();
+  }
+
+  function closePopup() {
+    if (!popup) return;
+    popup = null;
+    cancelArmed = false;
+    const trigger = popupTrigger;
+    popupTrigger = null;
+    void tick().then(() => trigger?.focus());
+  }
+
+  function handleWindowKeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape") return;
+    if (drawerOpen || !popup) return;
+    event.preventDefault();
+    closePopup();
+  }
+
+  function handlePopupKeydown(event: KeyboardEvent) {
+    if (event.key !== "Tab" || !popupEl) return;
+    const items = Array.from(
+      popupEl.querySelectorAll<HTMLElement>(POPUP_FOCUSABLE_SELECTOR),
+    );
+    if (!items.length) {
+      event.preventDefault();
+      popupEl.focus();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  async function runAction(
+    action: StudioAction,
+    quiet = false,
+  ): Promise<boolean> {
+    if (!studioRepo || !studio || busy) return false;
     busy = true;
     if (!quiet) {
       error = "";
@@ -318,20 +398,13 @@
       const snapshot = await studioRepo.applyAction(saveId, action, offers);
       studio = snapshot.studio;
       revision = snapshot.revision;
+      return true;
     } catch (reason) {
       error = describeError(reason);
+      return false;
     } finally {
       busy = false;
     }
-  }
-
-  function togglePlay() {
-    if (!studio) return;
-    void runAction({ type: "set_paused", paused: !studio.paused });
-  }
-
-  function setSpeed(speed: 1 | 4) {
-    void runAction({ type: "set_speed", speed });
   }
 
   function toggleOptional(
@@ -348,14 +421,16 @@
     };
   }
 
-  function acceptOffer(offer: StudioOffer) {
-    const optionalFeatureIds = selectedOptional[offer.briefId] ?? [];
-    cancelArmed = false;
-    void runAction({
-      type: "accept_contract",
-      briefId: offer.briefId,
-      optionalFeatureIds,
-    });
+  async function acceptBriefPopup() {
+    if (!briefPopup?.acceptAction) return;
+    const ok = await runAction(briefPopup.acceptAction);
+    if (!ok) return;
+    const state = studio;
+    if (!state) return;
+    const running = activeProject(state);
+    if (running && running.status === "developing") {
+      switchPopup({ id: "allocation", projectId: running.id });
+    }
   }
 
   async function createStarterAndReview() {
@@ -439,17 +514,13 @@
   }
 
   function approveReview() {
-    if (!project) return;
-    void runAction({ type: "approve_review", projectId: project.id });
+    if (!workPopup?.approveAction) return;
+    void runAction(workPopup.approveAction);
   }
 
   function deliverProject() {
-    if (!project || !project.approvedVersionId) return;
-    void runAction({
-      type: "deliver",
-      projectId: project.id,
-      versionId: project.approvedVersionId,
-    });
+    if (!workPopup?.deliverAction) return;
+    void runAction(workPopup.deliverAction);
   }
 
   function armCancel() {
@@ -457,9 +528,9 @@
   }
 
   function confirmCancel() {
-    if (!project) return;
+    if (!workPopup?.cancelAction) return;
     cancelArmed = false;
-    void runAction({ type: "cancel_contract", projectId: project.id });
+    void runAction(workPopup.cancelAction);
   }
 
   async function exportZip() {
@@ -518,6 +589,7 @@
       }));
       currentVersion = null;
       cancelArmed = false;
+      popup = null;
       notice = "Started a new studio save. Your portfolio is kept.";
     } catch (reason) {
       error = describeError(reason);
@@ -525,23 +597,9 @@
       busy = false;
     }
   }
-
-  function statusLabel(status: string): string {
-    return (
-      {
-        developing: "In development",
-        review: "In review",
-        accepted: "Approved",
-        delivered: "Delivered",
-        cancelled: "Cancelled",
-      }[status] ?? status
-    );
-  }
-
-  function entryLabel(entry: StudioLedgerEntry): string {
-    return entry.type.replace(/_/g, " ");
-  }
 </script>
+
+<svelte:window onkeydown={handleWindowKeydown} />
 
 <main
   data-theme={theme}
@@ -564,9 +622,6 @@
           onclick={toggleDrawer}
         >
           {drawerOpen ? "Close menu" : "Menu"}
-        </button>
-        <button class="ghost" type="button" onclick={toggleTheme}>
-          {theme === "mint" ? "Night theme" : "Day theme"}
         </button>
         <button
           class="ghost"
@@ -602,52 +657,6 @@
             Bedroom cost {formatCash(-7500)} each week · Founder 10 work pts/day
           </small>
         </div>
-        <div class="stat time-controls">
-          <span>Time controls</span>
-          <div class="row">
-            <button
-              class="secondary"
-              disabled={busy}
-              onclick={togglePlay}
-              aria-pressed={!studio.paused}
-            >
-              {studio.paused ? "Play" : "Pause"}
-            </button>
-            <button
-              class="chip"
-              class:selected={studio.speed === 1}
-              aria-pressed={studio.speed === 1}
-              disabled={busy}
-              onclick={() => setSpeed(1)}
-            >
-              1×
-            </button>
-            <button
-              class="chip"
-              class:selected={studio.speed === 4}
-              aria-pressed={studio.speed === 4}
-              disabled={busy}
-              onclick={() => setSpeed(4)}
-            >
-              4×
-            </button>
-          </div>
-          <div class="row">
-            <button
-              disabled={busy}
-              onclick={() => void runAction({ type: "advance_day" })}
-            >
-              Next day
-            </button>
-            <button
-              class="secondary"
-              disabled={busy}
-              onclick={() => void runAction({ type: "advance_week" })}
-            >
-              Advance week
-            </button>
-          </div>
-        </div>
       </section>
 
       {#if error}
@@ -659,74 +668,441 @@
 
       <div class="layout">
         <div class="column">
-          <section class="card scene-card">
-            <div
-              class="scene"
-              aria-label="Bedroom studio"
-              bind:this={sceneEl}
-            ></div>
-            <p class="muted">
+          <section class="card scene-card" aria-label="Bedroom studio stage">
+            <div class="stage-shell">
+              <div
+                class="scene"
+                aria-label="Bedroom studio"
+                bind:this={sceneEl}
+              ></div>
+              <div class="stage-overlay">
+                <div
+                  class="stage-anchors"
+                  role="group"
+                  aria-label="Studio anchors"
+                >
+                  <button
+                    class="stage-anchor"
+                    type="button"
+                    data-testid="stage-phone"
+                    aria-haspopup="dialog"
+                    aria-expanded={popup?.id === "offers"}
+                    onclick={(event) =>
+                      openPopup({ id: "offers" }, event.currentTarget)}
+                  >
+                    <small>Open</small>
+                    <strong>{stageModel.phone.label}</strong>
+                    <span>{stageModel.phone.sublabel}</span>
+                  </button>
+                  <button
+                    class="stage-anchor"
+                    type="button"
+                    data-testid="stage-pinboard"
+                    aria-haspopup="dialog"
+                    aria-expanded={popup !== null &&
+                      popup.id !== "offers" &&
+                      popup.id !== "brief"}
+                    onclick={(event) =>
+                      openPopup({ id: "work" }, event.currentTarget)}
+                  >
+                    <small>Open</small>
+                    <strong>{stageModel.pinboard.label}</strong>
+                    <span>{stageModel.pinboard.sublabel}</span>
+                  </button>
+                </div>
+                <div class="stage-time" role="group" aria-label="Time controls">
+                  <button
+                    class="chip"
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={timeControls?.pausePressed}
+                    onclick={() => runAction(timeControls.pauseAction)}
+                  >
+                    {timeControls.pauseLabel}
+                  </button>
+                  {#each timeControls.speeds as option (option.speed)}
+                    <button
+                      class="chip"
+                      class:selected={option.pressed}
+                      type="button"
+                      disabled={busy}
+                      aria-pressed={option.pressed}
+                      onclick={() => runAction(option.action)}
+                    >
+                      {option.label}
+                    </button>
+                  {/each}
+                  <button
+                    class="chip"
+                    type="button"
+                    disabled={busy}
+                    onclick={() => runAction(timeControls.nextDayAction)}
+                  >
+                    Next day
+                  </button>
+                  <button
+                    class="chip"
+                    type="button"
+                    disabled={busy}
+                    onclick={() => runAction(timeControls.advanceWeekAction)}
+                  >
+                    Advance week
+                  </button>
+                </div>
+              </div>
+            </div>
+            <p class="muted small">
               A small town studio. Take a contract, work its work points with
               explicit day ticks, review the real starter, then deliver and
               settle the balance once. Save revision {revision}.
             </p>
           </section>
+        </div>
 
-          {#if project}
+        <div class="column">
+          <section class="card desk-card" aria-label="Next move">
+            <small>Next move</small>
+            <h2>{stageModel.guide.headline}</h2>
+            <p>{stageModel.guide.detail}</p>
+            <div class="actions">
+              {#if stageModel.guide.actionTarget === "offers"}
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={popup?.id === "offers"}
+                  onclick={(event) =>
+                    openPopup({ id: "offers" }, event.currentTarget)}
+                >
+                  {stageModel.guide.actionLabel}
+                </button>
+              {:else}
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={popup?.id === "work" ||
+                    popup?.id === "allocation"}
+                  onclick={(event) =>
+                    openPopup({ id: "work" }, event.currentTarget)}
+                >
+                  {stageModel.guide.actionLabel}
+                </button>
+              {/if}
+            </div>
+            <dl class="facts compact">
+              <div>
+                <dt>Phone</dt>
+                <dd>{stageModel.phone.sublabel}</dd>
+              </div>
+              <div>
+                <dt>Pinboard</dt>
+                <dd>{stageModel.pinboard.sublabel}</dd>
+              </div>
+            </dl>
+          </section>
+        </div>
+      </div>
+    {/if}
+  </div>
+
+  {#if popup && studio}
+    <div class="popup-layer">
+      <button
+        class="popup-backdrop"
+        type="button"
+        aria-label="Close popup"
+        tabindex="-1"
+        onclick={closePopup}
+      ></button>
+      <section
+        class="stage-popup"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="stage-popup-title"
+        data-testid="stage-popup"
+        bind:this={popupEl}
+        tabindex="-1"
+        onkeydown={handlePopupKeydown}
+      >
+        {#if popup.id === "offers"}
+          <header class="popup-head">
+            <div>
+              <small>Studio phone · {stageModel.phone.sublabel}</small>
+              <h2 id="stage-popup-title">First commissions</h2>
+            </div>
+            <button class="ghost" type="button" onclick={closePopup}>
+              Close
+            </button>
+          </header>
+          <p class="muted small">
+            Local catalog briefs. Read one, choose its scope and pace, then
+            deliver it as a portable site.
+          </p>
+          <div class="popup-offers">
+            {#each offerCards as card (card.briefId)}
+              <article class="popup-offer" data-brief={card.briefId}>
+                <div class="offer-head">
+                  <div>
+                    <small>{card.kindLabel} · {card.deadlineLabel}</small>
+                    <h3>{card.title}</h3>
+                  </div>
+                  <span class="badge">{card.workDaysLabel}</span>
+                </div>
+                <p class="muted small">{card.client}</p>
+                <dl class="facts compact">
+                  <div>
+                    <dt>Fee</dt>
+                    <dd>{card.feeLabel}</dd>
+                  </div>
+                  {#if card.optionalLabel}
+                    <div>
+                      <dt>Optional</dt>
+                      <dd>{card.optionalLabel}</dd>
+                    </div>
+                  {/if}
+                </dl>
+                {#if card.statusLabel}
+                  <p><span class="badge">{card.statusLabel}</span></p>
+                {/if}
+                <div class="actions">
+                  <button
+                    type="button"
+                    onclick={() =>
+                      switchPopup({ id: "brief", briefId: card.briefId })}
+                  >
+                    Open brief
+                  </button>
+                </div>
+              </article>
+            {/each}
+          </div>
+        {:else if popup.id === "brief" && briefPopup}
+          <header class="popup-head">
+            <div>
+              <small>Brief · {briefPopup.kindLabel}</small>
+              <h2 id="stage-popup-title">{briefPopup.title}</h2>
+            </div>
+            <button class="ghost" type="button" onclick={closePopup}>
+              Close
+            </button>
+          </header>
+          <p>{briefPopup.client}. {briefPopup.clientPriority}</p>
+          <dl class="facts">
+            <div>
+              <dt>Scope</dt>
+              <dd>{briefPopup.audience}</dd>
+            </div>
+            <div>
+              <dt>Need</dt>
+              <dd>{briefPopup.need}</dd>
+            </div>
+            <div>
+              <dt>Deadline</dt>
+              <dd>{briefPopup.deadlineLabel}</dd>
+            </div>
+            <div>
+              <dt>Fee</dt>
+              <dd>{briefPopup.feeDetailLabel}</dd>
+            </div>
+            <div>
+              <dt>Work</dt>
+              <dd>{briefPopup.workDaysLabel}</dd>
+            </div>
+            <div>
+              <dt>Constraints</dt>
+              <dd>{briefPopup.constraintsLabel}</dd>
+            </div>
+          </dl>
+          <div class="review-block">
+            <h3>Required scope</h3>
+            <ul class="checks">
+              {#each briefPopup.requiredFeatures as feature (feature.id)}
+                <li>
+                  <strong>{feature.title}</strong>
+                  <small>
+                    {feature.workPoints} pts · test {feature.testId} ·
+                    {feature.requirement}
+                  </small>
+                </li>
+              {/each}
+            </ul>
+          </div>
+          {#if briefPopup.optionalFeatures.length}
+            <fieldset class="optional">
+              <legend>Optional feature (at most one)</legend>
+              {#each briefPopup.optionalFeatures as feature (feature.id)}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={feature.selected}
+                    onchange={(event) =>
+                      toggleOptional(
+                        briefPopup.briefId,
+                        feature.id,
+                        (event.currentTarget as HTMLInputElement).checked,
+                      )}
+                  />
+                  <span>
+                    {feature.title} · {feature.workPoints} pts · test
+                    {feature.testId}
+                  </span>
+                </label>
+              {/each}
+            </fieldset>
+          {/if}
+          <div class="actions">
+            {#if briefPopup.canAccept && briefPopup.acceptAction}
+              <button type="button" disabled={busy} onclick={acceptBriefPopup}>
+                {briefPopup.acceptLabel}
+              </button>
+            {:else if briefPopup.blockedReason}
+              <p class="muted small">{briefPopup.blockedReason}</p>
+            {/if}
+            <button
+              class="secondary"
+              type="button"
+              onclick={() => switchPopup({ id: "offers" })}
+            >
+              Back to phone
+            </button>
+          </div>
+        {:else if popup.id === "allocation" && allocationPopup}
+          <header class="popup-head">
+            <div>
+              <small>Effort allocation · {allocationPopup.statusLabel}</small>
+              <h2 id="stage-popup-title">{allocationPopup.projectTitle}</h2>
+            </div>
+            <button class="ghost" type="button" onclick={closePopup}>
+              Close
+            </button>
+          </header>
+          <p class="muted small">{allocationPopup.summaryLabel}</p>
+          <p class="muted small">
+            Each pace trades work points per day against quality and deadline
+            risk. You can reallocate while a project is developing.
+          </p>
+          <div
+            class="allocation-options"
+            role="group"
+            aria-label="Effort allocation"
+          >
+            {#each allocationPopup.options as option (option.id)}
+              <button
+                type="button"
+                class="allocation-option"
+                class:active={option.current}
+                data-allocation={option.id}
+                aria-pressed={option.current}
+                disabled={busy || !option.action}
+                onclick={() => {
+                  if (option.action) void runAction(option.action);
+                }}
+              >
+                <strong>{option.label}</strong>
+                <span>{option.description}</span>
+                <span>
+                  {option.workPointsPerDay} pts/day · quality {option.qualityPercent}%
+                  · deadline risk {option.deadlineRiskLabel}
+                </span>
+                <span>
+                  Finish day {option.projectedFinishDay} · settles {option.projectedSettlementLabel}{option.projectedLateDays >
+                  0
+                    ? ` · ${option.projectedLateDays} late`
+                    : ""}
+                </span>
+              </button>
+            {/each}
+          </div>
+          {#if !allocationPopup.canChoose}
+            <p class="muted small">
+              Allocation is locked once work is ready for review.
+            </p>
+          {/if}
+          <div class="actions">
+            <button
+              type="button"
+              disabled={busy}
+              onclick={() => switchPopup({ id: "work" })}
+            >
+              Open pinboard
+            </button>
+            <button class="secondary" type="button" onclick={closePopup}>
+              Close
+            </button>
+          </div>
+        {:else if popup.id === "work" && workPopup}
+          <header class="popup-head">
+            <div>
+              <small>
+                Pinboard{workPopup.project ? ` · ${workPopup.statusLabel}` : ""}
+              </small>
+              <h2 id="stage-popup-title">
+                {workPopup.title ?? "Pinboard"}
+              </h2>
+            </div>
+            <button class="ghost" type="button" onclick={closePopup}>
+              Close
+            </button>
+          </header>
+
+          {#if workPopup.project}
+            {@const current = workPopup.project}
             <section class="card project-card" data-testid="project">
               <div class="section-head">
                 <div>
-                  <small>{statusLabel(project.status)} · {project.kind}</small>
-                  <h2>{project.title}</h2>
+                  <small>{workPopup.statusLabel} · {current.kind}</small>
+                  <h3>{current.title}</h3>
                 </div>
-                <strong class="fee">{formatCash(project.feeCents)}</strong>
+                <strong class="fee">{formatCash(current.feeCents)}</strong>
               </div>
-              <p>{project.clientName}. {project.clientPriority}</p>
+              <p>{current.clientName}. {current.clientPriority}</p>
               <dl class="facts">
                 <div>
                   <dt>Audience</dt>
-                  <dd>{project.audience}</dd>
+                  <dd>{current.audience}</dd>
                 </div>
                 <div>
                   <dt>Need</dt>
-                  <dd>{project.need}</dd>
+                  <dd>{current.need}</dd>
                 </div>
                 <div>
                   <dt>Work</dt>
-                  <dd>
-                    {project.work.spent} / {project.workPoints} points spent
-                  </dd>
+                  <dd>{workPopup.workLabel}</dd>
                 </div>
                 <div>
                   <dt>Remaining</dt>
-                  <dd>{project.remainingWorkPoints} points</dd>
+                  <dd>{workPopup.remainingLabel}</dd>
                 </div>
                 <div>
                   <dt>Accepted day</dt>
-                  <dd>Day {project.acceptedDay}</dd>
+                  <dd>Day {current.acceptedDay}</dd>
                 </div>
                 <div>
-                  <dt>Target day</dt>
-                  <dd>Day {project.deadlineDay}</dd>
+                  <dt>Deadline</dt>
+                  <dd>{workPopup.deadlineLabel}</dd>
                 </div>
                 <div>
                   <dt>Deposit received</dt>
-                  <dd>{formatCash(project.depositCents)}</dd>
+                  <dd>{formatCash(current.depositCents)}</dd>
                 </div>
                 <div>
                   <dt>Balance on delivery</dt>
-                  <dd>{formatCash(project.feeCents - project.depositCents)}</dd>
+                  <dd>{workPopup.balanceLabel}</dd>
                 </div>
               </dl>
+              {#if workPopup.allocationSummaryLabel}
+                <p class="muted small">
+                  Pace: {workPopup.allocationSummaryLabel}
+                </p>
+              {/if}
               <ul class="features">
-                {#each project.requiredFeatures as feature}
+                {#each current.requiredFeatures as feature}
                   <li>
                     <span>{feature.title}</span><small>
                       {feature.workPoints} pts · test {feature.testId}
                     </small>
                   </li>
                 {/each}
-                {#each project.optionalFeatures as feature}
+                {#each current.optionalFeatures as feature}
                   <li>
                     <span>{feature.title} (optional)</span><small>
                       {feature.workPoints} pts · test {feature.testId}
@@ -735,18 +1111,32 @@
                 {/each}
               </ul>
 
-              {#if project.status === "developing"}
+              {#if current.status === "developing"}
                 <div class="actions">
+                  <button
+                    class="secondary"
+                    type="button"
+                    disabled={busy}
+                    onclick={() =>
+                      switchPopup({
+                        id: "allocation",
+                        projectId: current.id,
+                      })}
+                  >
+                    Change allocation
+                  </button>
                   {#if cancelArmed}
                     <button
                       class="danger"
+                      type="button"
                       disabled={busy}
                       onclick={confirmCancel}
                     >
-                      Confirm cancel · refund {formatCash(project.depositCents)}
+                      Confirm cancel · refund {formatCash(current.depositCents)}
                     </button>
                     <button
                       class="secondary"
+                      type="button"
                       onclick={() => (cancelArmed = false)}
                     >
                       Keep working
@@ -754,6 +1144,7 @@
                   {:else}
                     <button
                       class="secondary"
+                      type="button"
                       disabled={busy}
                       onclick={armCancel}
                     >
@@ -765,10 +1156,14 @@
                   Cancelling refunds the deposit in the ledger. Progress only
                   advances on explicit day ticks.
                 </p>
-              {:else if project.status === "review"}
-                {#if !project.artifactId}
+              {:else if current.status === "review"}
+                {#if !current.artifactId}
                   <div class="actions">
-                    <button disabled={busy} onclick={createStarterAndReview}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onclick={createStarterAndReview}
+                    >
                       Create starter &amp; review
                     </button>
                   </div>
@@ -779,9 +1174,9 @@
                 {:else}
                   <div class="review-block">
                     <h3>Review checks</h3>
-                    {#if project.review}
+                    {#if current.review}
                       <ul class="checks">
-                        {#each project.review.checks as check}
+                        {#each current.review.checks as check}
                           <li data-result={check.result}>
                             <strong>{check.label}</strong>
                             <span class="badge" data-result={check.result}>
@@ -794,270 +1189,186 @@
                     {/if}
                     <div class="actions">
                       <button
-                        disabled={busy ||
-                          !project.candidateVersionId ||
-                          failedChecks > 0}
+                        type="button"
+                        disabled={busy || !workPopup.approveAction}
                         onclick={approveReview}
                       >
-                        Approve {project.candidateVersionId}
-                      </button>
-                      <button
-                        class="secondary"
-                        disabled={busy}
-                        onclick={exportZip}
-                      >
-                        Export ZIP
+                        Approve {current.candidateVersionId}
                       </button>
                     </div>
-                    {#if failedChecks > 0}
+                    {#if workPopup.failedChecks > 0}
                       <p class="error" role="alert">
-                        {failedChecks} required check(s) failed; fix the starter before
-                        approving.
+                        {workPopup.failedChecksMessage}
                       </p>
                     {/if}
                   </div>
                 {/if}
-              {:else if project.status === "accepted"}
+              {:else if current.status === "accepted"}
                 <div class="review-block">
-                  <h3>Approved {project.approvedVersionId}</h3>
+                  <h3>Approved {current.approvedVersionId}</h3>
                   <p class="muted small">
-                    Version {project.approvedVersionId} is pinned. Deliver once to
+                    Version {current.approvedVersionId} is pinned. Deliver once to
                     post the remaining {formatCash(
-                      project.feeCents - project.depositCents,
+                      current.feeCents - current.depositCents,
                     )}.
                   </p>
                   <div class="actions">
-                    <button disabled={busy} onclick={deliverProject}>
+                    <button
+                      type="button"
+                      disabled={busy || !workPopup.deliverAction}
+                      onclick={deliverProject}
+                    >
                       Deliver &amp; settle {formatCash(
-                        project.feeCents - project.depositCents,
+                        current.feeCents - current.depositCents,
                       )}
                     </button>
-                    <button
-                      class="secondary"
-                      disabled={busy}
-                      onclick={exportZip}
-                    >
-                      Export ZIP
-                    </button>
                   </div>
                 </div>
-              {:else if project.status === "delivered"}
+              {:else if current.status === "delivered"}
                 <div class="review-block">
                   <h3>Delivered &amp; settled</h3>
-                  <p class="muted small">
-                    Settled {formatCash(project.feeCents)} against {project.contractId}.
-                    Pinned version {project.approvedVersionId}.
-                  </p>
-                  <div class="actions">
-                    <button
-                      class="secondary"
-                      disabled={busy}
-                      onclick={exportZip}
-                    >
-                      Download ZIP again
-                    </button>
-                  </div>
+                  <p class="muted small">{workPopup.deliveredSettledLabel}</p>
                 </div>
-              {:else if project.status === "cancelled"}
+              {:else if current.status === "cancelled"}
                 <p class="muted small">
                   Contract cancelled. The deposit was refunded in the ledger;
                   the portfolio copy is unchanged.
                 </p>
               {/if}
             </section>
-          {/if}
 
-          {#if project && currentVersion}
-            <section class="card preview-card" data-testid="preview">
-              <div class="section-head">
-                <div>
-                  <small>Sandboxed starter preview</small>
-                  <h3>Version {currentVersion.id}</h3>
+            {#if currentVersion}
+              <section class="card preview-card" data-testid="preview">
+                <div class="section-head">
+                  <div>
+                    <small>Sandboxed starter preview</small>
+                    <h3>Version {currentVersion.id}</h3>
+                  </div>
+                  <div class="row" role="group" aria-label="Preview width">
+                    <button
+                      class="chip"
+                      class:selected={previewMode === "phone"}
+                      type="button"
+                      aria-pressed={previewMode === "phone"}
+                      onclick={() => (previewMode = "phone")}
+                    >
+                      Phone
+                    </button>
+                    <button
+                      class="chip"
+                      class:selected={previewMode === "desktop"}
+                      type="button"
+                      aria-pressed={previewMode === "desktop"}
+                      onclick={() => (previewMode = "desktop")}
+                    >
+                      Desktop
+                    </button>
+                  </div>
                 </div>
-                <div class="row" role="group" aria-label="Preview width">
-                  <button
-                    class="chip"
-                    class:selected={previewMode === "phone"}
-                    aria-pressed={previewMode === "phone"}
-                    onclick={() => (previewMode = "phone")}
-                  >
-                    Phone
-                  </button>
-                  <button
-                    class="chip"
-                    class:selected={previewMode === "desktop"}
-                    aria-pressed={previewMode === "desktop"}
-                    onclick={() => (previewMode = "desktop")}
-                  >
-                    Desktop
-                  </button>
-                </div>
-              </div>
-              <p class="version-line">
-                Digest <code data-testid="version-digest">
-                  {currentVersion.digest}
-                </code>
-                · {currentVersion.manifest.totalBytes} bytes
-              </p>
-              <div class="preview-stage" class:phone={previewMode === "phone"}>
-                {#if previewDoc}
-                  <iframe
-                    title="Starter preview"
-                    sandbox={PREVIEW_SANDBOX}
-                    srcdoc={previewDoc}
-                    referrerpolicy="no-referrer"
-                  ></iframe>
-                {:else}
-                  <p class="error">Preview document could not be built.</p>
-                {/if}
-              </div>
-              <p class="muted small">
-                Preview runs in a sandboxed frame without same-origin access,
-                top navigation, popups or network connections.
-              </p>
-            </section>
-          {/if}
-
-          {#if ledger.length}
-            <section class="card ledger-card">
-              <h2>Cash ledger</h2>
-              <p class="muted small">
-                Opening {formatCash(studio.openingCents)} + ledger entries =
-                {formatCash(cash)}
-              </p>
-              <ul class="ledger">
-                {#each ledger as entry (entry.id)}
-                  <li>
-                    <span>Day {entry.day} · {entryLabel(entry)}</span>
-                    <small>{entry.memo}</small>
-                    <strong>{formatCash(entry.cents)}</strong>
-                  </li>
-                {/each}
-              </ul>
-            </section>
-          {/if}
-        </div>
-
-        <div class="column">
-          <section class="offers">
-            <div class="section-head">
-              <div>
-                <h1>First commissions</h1>
-                <p class="muted">
-                  Local catalog briefs. Accept one, spend workdays, review a
-                  real starter and deliver it as a portable site.
+                <p class="version-line">
+                  Digest <code data-testid="version-digest">
+                    {currentVersion.digest}
+                  </code>
+                  · {currentVersion.manifest.totalBytes} bytes
                 </p>
-              </div>
-            </div>
-            {#each offers as offer (offer.briefId)}
-              {@const selected = selectedOptional[offer.briefId] ?? []}
-              <article class="card offer" data-brief={offer.briefId}>
-                <div class="offer-head">
-                  <div>
-                    <small>
-                      {offer.kind} · {offer.days} target days · {formatCash(
-                        offer.feeCents,
-                      )}
-                    </small>
-                    <h2>{offer.title}</h2>
-                  </div>
-                  <span class="badge">
-                    {Math.ceil(
-                      (offer.baseWorkPoints +
-                        offer.requiredFeatures.reduce(
-                          (sum, feature) => sum + feature.workPoints,
-                          0,
-                        )) /
-                        10,
-                    )} work days
-                  </span>
-                </div>
-                <p>{offer.client}. {offer.clientPriority}</p>
-                <dl class="facts compact">
-                  <div>
-                    <dt>Audience</dt>
-                    <dd>{offer.audience}</dd>
-                  </div>
-                  <div>
-                    <dt>Need</dt>
-                    <dd>{offer.need}</dd>
-                  </div>
-                  <div>
-                    <dt>Constraints</dt>
-                    <dd>{offer.constraints.join(" · ")}</dd>
-                  </div>
-                  <div>
-                    <dt>Deposit</dt>
-                    <dd>
-                      {formatCash(Math.floor((offer.feeCents * 2000) / 10000))} ·
-                      balance {formatCash(
-                        offer.feeCents -
-                          Math.floor((offer.feeCents * 2000) / 10000),
-                      )}
-                    </dd>
-                  </div>
-                </dl>
-                {#if offer.optionalFeatures.length}
-                  <fieldset class="optional">
-                    <legend>Optional feature (at most one)</legend>
-                    {#each offer.optionalFeatures as feature (feature.id)}
-                      <label>
-                        <input
-                          type="checkbox"
-                          checked={selected.includes(feature.id)}
-                          onchange={(event) =>
-                            toggleOptional(
-                              offer.briefId,
-                              feature.id,
-                              (event.currentTarget as HTMLInputElement).checked,
-                            )}
-                        />
-                        <span>
-                          {feature.title} · {feature.workPoints} pts · test {feature.testId}
-                        </span>
-                      </label>
-                    {/each}
-                  </fieldset>
-                {/if}
-                <ul class="tests">
-                  {#each offer.requiredFeatures as feature (feature.id)}
-                    <li>
-                      {feature.title}
-                      <small>
-                        ({feature.workPoints} pts · {feature.testId})
-                      </small>
-                    </li>
-                  {/each}
-                </ul>
-                <div class="actions">
-                  {#if active?.briefId === offer.briefId}
-                    <span class="muted small">Current contract</span>
-                  {:else if project?.status === "delivered" && project.briefId === offer.briefId}
-                    <button
-                      class="secondary"
-                      disabled={busy}
-                      onclick={() => acceptOffer(offer)}
-                    >
-                      Take another {offer.title} contract
-                    </button>
+                <div
+                  class="preview-stage"
+                  class:phone={previewMode === "phone"}
+                >
+                  {#if previewDoc}
+                    <iframe
+                      title="Starter preview"
+                      sandbox={PREVIEW_SANDBOX}
+                      srcdoc={previewDoc}
+                      referrerpolicy="no-referrer"
+                    ></iframe>
                   {:else}
-                    <button
-                      disabled={busy || !!active}
-                      onclick={() => acceptOffer(offer)}
-                    >
-                      Accept {offer.title}
-                    </button>
+                    <p class="error">Preview document could not be built.</p>
                   {/if}
                 </div>
-              </article>
-            {/each}
-          </section>
-        </div>
-      </div>
-    {/if}
-  </div>
+                <p class="muted small">
+                  Preview runs in a sandboxed frame without same-origin access,
+                  top navigation, popups or network connections.
+                </p>
+              </section>
+            {/if}
+
+            <div
+              class="popup-time"
+              role="group"
+              aria-label="Work time controls"
+            >
+              <button
+                class="chip"
+                type="button"
+                disabled={busy}
+                aria-pressed={timeControls?.pausePressed}
+                onclick={() => runAction(timeControls.pauseAction)}
+              >
+                {timeControls.pauseLabel}
+              </button>
+              {#each timeControls.speeds as option (option.speed)}
+                <button
+                  class="chip"
+                  class:selected={option.pressed}
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={option.pressed}
+                  onclick={() => runAction(option.action)}
+                >
+                  {option.label}
+                </button>
+              {/each}
+              <button
+                class="chip"
+                type="button"
+                disabled={busy}
+                onclick={() => runAction(timeControls.nextDayAction)}
+              >
+                Next day
+              </button>
+              <button
+                class="chip"
+                type="button"
+                disabled={busy}
+                onclick={() => runAction(timeControls.advanceWeekAction)}
+              >
+                Advance week
+              </button>
+            </div>
+          {:else}
+            <p class="muted">{workPopup.statusLabel}.</p>
+            <p class="muted small">
+              Pick up the phone to read a brief and pin it to the board.
+            </p>
+            <div class="actions">
+              <button
+                type="button"
+                aria-haspopup="dialog"
+                onclick={() => switchPopup({ id: "offers" })}
+              >
+                Open phone
+              </button>
+            </div>
+          {/if}
+        {:else}
+          <header class="popup-head">
+            <div>
+              <small>Studio popup</small>
+              <h2 id="stage-popup-title">Nothing on this board</h2>
+            </div>
+            <button class="ghost" type="button" onclick={closePopup}>
+              Close
+            </button>
+          </header>
+          <p class="muted small">This brief or project is not loaded.</p>
+        {/if}
+      </section>
+    </div>
+  {/if}
 
   {#if drawerOpen && studio}
+    <!-- prettier-ignore -->
     <ManagementDrawer
       state={studio}
       {offers}
@@ -1072,6 +1383,7 @@
       onstarter={handleDrawerStarter}
       onexport={exportZip}
       onsettings={updateSettings}
+      exportLabel={project?.status === "delivered" ? "Download ZIP again" : "Export ZIP"}
     />
   {/if}
 </main>
@@ -1120,6 +1432,13 @@
   .small {
     font-size: 12px;
   }
+  small {
+    font-size: 11px;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    font-weight: 700;
+    color: var(--muted);
+  }
   code {
     font-size: 11px;
     overflow-wrap: anywhere;
@@ -1143,7 +1462,8 @@
   }
   .top-actions,
   .row,
-  .actions {
+  .actions,
+  .popup-time {
     display: flex;
     gap: 8px;
     flex-wrap: wrap;
@@ -1151,7 +1471,7 @@
   }
   .hud {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
     margin-bottom: 14px;
   }
@@ -1177,9 +1497,6 @@
   .stat strong {
     font-size: 18px;
   }
-  .time-controls {
-    gap: 8px;
-  }
   .layout {
     display: grid;
     grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
@@ -1195,28 +1512,82 @@
   .scene-card {
     padding: 12px;
   }
+  .stage-shell {
+    position: relative;
+    margin-bottom: 8px;
+    border-radius: var(--radius-scene);
+  }
   .scene {
     width: 100%;
     overflow: hidden;
     border-radius: var(--radius-scene);
-    margin-bottom: 8px;
+  }
+  .stage-overlay {
+    position: absolute;
+    inset: 8px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .stage-anchors,
+  .stage-time {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+  .stage-anchors > *,
+  .stage-time > * {
+    pointer-events: auto;
+  }
+  .stage-anchor {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    padding: 7px 10px;
+    min-height: 0;
+    max-width: 100%;
+    border: 1px solid var(--line);
+    background: var(--panel);
+    color: var(--panel-fg);
+    text-align: left;
+    font: inherit;
+  }
+  .stage-anchor small {
+    font-size: 10px;
+  }
+  .stage-anchor strong {
+    font: var(--font-display);
+    font-size: 14px;
+  }
+  .stage-anchor span {
+    color: var(--muted);
+    font-size: 11px;
+    overflow-wrap: anywhere;
+  }
+  .stage-time {
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    padding: 6px;
+  }
+  .desk-card {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
   .section-head,
-  .offer-head {
+  .offer-head,
+  .popup-head {
     display: flex;
     justify-content: space-between;
     gap: 10px;
     align-items: flex-start;
     flex-wrap: wrap;
     margin-bottom: 8px;
-  }
-  .section-head small,
-  .offer small {
-    font-size: 11px;
-    letter-spacing: 0.8px;
-    text-transform: uppercase;
-    font-weight: 700;
-    color: var(--muted);
   }
   .facts {
     display: grid;
@@ -1241,15 +1612,12 @@
     overflow-wrap: anywhere;
   }
   .features,
-  .tests,
-  .checks,
-  .ledger {
+  .checks {
     list-style: none;
     margin: 8px 0;
     padding: 0;
   }
-  .features li,
-  .ledger li {
+  .features li {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
@@ -1259,20 +1627,8 @@
     border-bottom: 1px solid var(--line);
   }
   .features small,
-  .tests small,
-  .ledger small {
+  .checks small {
     color: var(--muted);
-    font-size: 12px;
-  }
-  .tests {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .tests li {
-    border: 1px solid var(--line);
-    border-radius: 999px;
-    padding: 4px 9px;
     font-size: 12px;
   }
   .checks li {
@@ -1284,7 +1640,6 @@
   }
   .checks small {
     grid-column: 1 / -1;
-    color: var(--muted);
   }
   .badge {
     display: inline-block;
@@ -1356,8 +1711,99 @@
     align-items: center;
     font-size: 13px;
   }
-  .offer {
-    margin-bottom: 12px;
+  .popup-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+  }
+  .popup-backdrop {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: rgba(16, 12, 20, 0.52);
+    color: transparent;
+    cursor: pointer;
+  }
+  .stage-popup {
+    position: relative;
+    width: min(720px, calc(100vw - 24px));
+    max-height: calc(100dvh - 32px);
+    overflow-y: auto;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.3);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .stage-popup:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .popup-head h2 {
+    font: var(--font-display);
+    letter-spacing: -0.8px;
+  }
+  .popup-head small {
+    display: block;
+  }
+  .popup-offers {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+  }
+  .popup-offer {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: var(--panel);
+    color: var(--panel-fg);
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .allocation-options {
+    display: grid;
+    gap: 8px;
+  }
+  .allocation-option {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    text-align: left;
+    background: var(--panel);
+    color: var(--panel-fg);
+    border: 1px solid var(--line);
+    font: var(--font-body);
+    padding: 10px 12px;
+  }
+  .allocation-option strong {
+    font: var(--font-display);
+    font-size: 16px;
+  }
+  .allocation-option span {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .allocation-option.active,
+  .allocation-option[aria-pressed="true"] {
+    border-color: var(--accent);
+  }
+  .stage-popup .card {
+    background: var(--panel);
   }
   button {
     cursor: pointer;
@@ -1429,9 +1875,6 @@
     .hud {
       grid-template-columns: 1fr 1fr;
     }
-    .time-controls {
-      grid-column: 1 / -1;
-    }
   }
   @media (max-width: 520px) {
     .hud {
@@ -1442,6 +1885,21 @@
     }
     .preview-stage.phone iframe {
       height: 460px;
+    }
+    .popup-layer {
+      align-items: flex-end;
+      padding: 8px;
+    }
+    .stage-popup {
+      width: 100%;
+      max-height: 88dvh;
+      border-radius: 16px 16px 0 0;
+    }
+    .popup-offers {
+      grid-template-columns: 1fr;
+    }
+    .stage-anchor {
+      padding: 6px 8px;
     }
   }
   main[data-reduced-motion="true"] * {
