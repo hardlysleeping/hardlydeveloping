@@ -1,7 +1,15 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { base } from "../../../../extensions/base/index.ts";
   import { market } from "../../../../extensions/weekend-market/index.ts";
   import { studioOffers } from "../../../../extensions/base/offers.ts";
+  import ManagementDrawer from "./ManagementDrawer.svelte";
+  import type { PackInput } from "./drawer.ts";
+  import {
+    loadSettings,
+    saveSettings,
+    type DisplaySettings,
+  } from "./settings.ts";
   import {
     activeProject,
     cashCents,
@@ -44,7 +52,10 @@
 
   const offers: StudioOffer[] = studioOffers();
   const offerById = new Map(offers.map((offer) => [offer.briefId, offer]));
-  const stage = createStageRenderer();
+  const availablePacks: readonly PackInput[] = [
+    { id: base.id, version: base.version, stateVersion: 1 },
+    { id: market.id, version: market.version, stateVersion: 1 },
+  ];
 
   let db: HardlyDatabase | null = null;
   let studioRepo: StudioRepository | null = null;
@@ -62,10 +73,16 @@
   let loadError = $state("");
   let initialized = $state(false);
   let cancelArmed = $state(false);
-  let theme = $state<"mint" | "night">("mint");
+  let settings: DisplaySettings = $state.raw({ ...loadSettings() });
+  let drawerOpen = $state(false);
+  let drawerTrigger = $state<HTMLButtonElement | null>(null);
+  let activePacks = $state<PackInput[]>([]);
+  let stageInstance: ReturnType<typeof createStageRenderer> | null =
+    $state.raw(null);
   let sceneEl = $state<HTMLElement | null>(null);
   let sceneMounted = $state(false);
 
+  const theme = $derived(settings.theme);
   const themeStyle = $derived(cssVarsText(theme));
   const project = $derived(studio ? currentProject(studio) : null);
   const active = $derived(studio ? activeProject(studio) : null);
@@ -94,6 +111,13 @@
             check.result !== "pass",
         ).length
       : 0,
+  );
+  const exportAvailable = $derived(
+    Boolean(
+      currentVersion?.id ??
+      project?.approvedVersionId ??
+      project?.candidateVersionId,
+    ),
   );
 
   function sceneState(state: StudioState): LegacyState {
@@ -135,19 +159,24 @@
   }
 
   $effect(() => {
+    const reducedMotion = settings.reducedMotion;
     if (!sceneEl) return;
-    stage.mount(sceneEl);
+    const current = createStageRenderer({ reducedMotion });
+    stageInstance = current;
+    current.mount(sceneEl);
     sceneMounted = true;
     return () => {
       sceneMounted = false;
-      stage.dispose();
+      if (stageInstance === current) stageInstance = null;
+      current.dispose();
     };
   });
 
   $effect(() => {
+    const current = stageInstance;
     const state = studio;
-    if (!sceneMounted || !sceneEl || !state) return;
-    stage.render(projectScene(sceneState(state), sceneCatalog(state)));
+    if (!current || !sceneMounted || !sceneEl || !state) return;
+    current.render(projectScene(sceneState(state), sceneCatalog(state)));
   });
 
   // Load the committed artifact version matching the selected project.
@@ -208,6 +237,11 @@
         saveId = snapshot.save.id;
         studio = snapshot.studio;
         revision = snapshot.revision;
+        activePacks = snapshot.save.activePacks.map((pack) => ({
+          id: pack.id,
+          version: pack.version,
+          stateVersion: pack.stateVersion,
+        }));
         initialized = true;
       } catch (reason) {
         loadError = reason instanceof Error ? reason.message : String(reason);
@@ -222,6 +256,33 @@
 
   function describeError(reason: unknown): string {
     return reason instanceof Error ? reason.message : String(reason);
+  }
+
+  function updateSettings(patch: Partial<DisplaySettings>) {
+    settings = saveSettings({ ...settings, ...patch });
+  }
+
+  function toggleTheme() {
+    updateSettings({ theme: theme === "mint" ? "night" : "mint" });
+  }
+
+  function toggleDrawer() {
+    drawerOpen = !drawerOpen;
+  }
+
+  function closeDrawer() {
+    drawerOpen = false;
+    drawerTrigger?.focus();
+  }
+
+  function handleDrawerAction(action: StudioAction) {
+    cancelArmed = false;
+    void runAction(action);
+  }
+
+  function handleDrawerStarter(projectId: string) {
+    if (project?.id !== projectId) return;
+    void createStarterAndReview();
   }
 
   async function runAction(action: StudioAction, quiet = false) {
@@ -428,6 +489,11 @@
       saveId = snapshot.save.id;
       studio = snapshot.studio;
       revision = snapshot.revision;
+      activePacks = snapshot.save.activePacks.map((pack) => ({
+        id: pack.id,
+        version: pack.version,
+        stateVersion: pack.stateVersion,
+      }));
       currentVersion = null;
       cancelArmed = false;
       notice = "Started a new studio save. Your portfolio is kept.";
@@ -455,7 +521,11 @@
   }
 </script>
 
-<main data-theme={theme} style={themeStyle}>
+<main
+  data-theme={theme}
+  data-reduced-motion={settings.reducedMotion}
+  style={themeStyle}
+>
   <div class="wrap">
     <header class="topbar">
       <div>
@@ -465,8 +535,15 @@
       <div class="top-actions">
         <button
           class="ghost"
-          onclick={() => (theme = theme === "mint" ? "night" : "mint")}
+          type="button"
+          bind:this={drawerTrigger}
+          aria-expanded={drawerOpen}
+          aria-controls="management-drawer"
+          onclick={toggleDrawer}
         >
+          {drawerOpen ? "Close menu" : "Menu"}
+        </button>
+        <button class="ghost" type="button" onclick={toggleTheme}>
           {theme === "mint" ? "Night theme" : "Day theme"}
         </button>
         <button
@@ -957,6 +1034,24 @@
       </div>
     {/if}
   </div>
+
+  {#if drawerOpen && studio}
+    <ManagementDrawer
+      state={studio}
+      {offers}
+      {selectedOptional}
+      {settings}
+      {activePacks}
+      {availablePacks}
+      canExport={exportAvailable}
+      {busy}
+      onclose={closeDrawer}
+      onaction={handleDrawerAction}
+      onstarter={handleDrawerStarter}
+      onexport={exportZip}
+      onsettings={updateSettings}
+    />
+  {/if}
 </main>
 
 <style>
@@ -1326,6 +1421,11 @@
     .preview-stage.phone iframe {
       height: 460px;
     }
+  }
+  main[data-reduced-motion="true"] * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
   }
   @media (prefers-reduced-motion: reduce) {
     * {
