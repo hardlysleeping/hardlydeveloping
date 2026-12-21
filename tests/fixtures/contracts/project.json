@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "prj_early_bird",
+  "ownerSaveId": "save_main",
+  "path": "contract",
+  "status": "delivered",
+  "title": "Early Bird",
+  "briefRevision": 1,
+  "recipeId": "base.cafe",
+  "work": {
+    "gross": 20,
+    "credited": 0,
+    "spent": 20
+  },
+  "dueDay": 3,
+  "artifactId": "art_early_bird",
+  "approvedVersionId": "ver_early_bird_1",
+  "settlementKey": "contract:ctr_early_bird:settlement",
+  "listingId": null,
+  "parentArtifactId": null
+}

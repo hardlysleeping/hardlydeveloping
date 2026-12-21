@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "id": "prp_bedroom_desk",
+  "name": "Bedroom desk",
+  "locationId": "loc_pinebrook",
+  "tier": "bedroom",
+  "capacity": 1,
+  "purchaseCents": 0,
+  "weeklyCostCents": 7500,
+  "sceneId": "bedroom-pinebrook",
+  "description": "A bed, desk, one screen and a quiet street."
+}

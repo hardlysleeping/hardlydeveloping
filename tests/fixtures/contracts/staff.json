@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "id": "stf_founder",
+  "name": "Avery Chen",
+  "role": "generalist",
+  "skill": 60,
+  "weeklyWageCents": 0,
+  "experiencePoints": 2,
+  "assignment": {
+    "kind": "idle"
+  },
+  "appearanceSeed": "staff-0",
+  "hiredDay": 1
+}

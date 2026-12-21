@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 1,
+  "id": "job_early_bird_feature",
+  "projectId": "prj_early_bird",
+  "kind": "feature",
+  "baseArtifactId": "art_early_bird",
+  "baseVersionId": "ver_early_bird_1",
+  "baseDigest": "a4fd2397d26c40ea31ebecf71a90822f533f38010da4d933b0a88e99a6e1ba3d",
+  "briefRevision": 1,
+  "idempotencyKey": "prj_early_bird:rev1:feature",
+  "state": "committed",
+  "model": "deepseek-flash",
+  "maxOutputTokens": 900,
+  "usage": {
+    "promptTokens": 512,
+    "completionTokens": 180
+  },
+  "error": null,
+  "candidateDigest": "a4fd2397d26c40ea31ebecf71a90822f533f38010da4d933b0a88e99a6e1ba3d",
+  "committedVersionId": "ver_early_bird_1"
+}

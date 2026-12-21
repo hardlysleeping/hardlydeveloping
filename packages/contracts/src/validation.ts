@@ -4,7 +4,17 @@ export type IssueCode =
   | "unknown_field"
   | "invalid_type"
   | "invalid_value"
-  | "duplicate";
+  | "duplicate"
+  | "duplicate_pack_id"
+  | "missing_pack_dependency"
+  | "dependency_cycle"
+  | "incompatible_pack_api"
+  | "incompatible_pack_version"
+  | "incompatible_state_version"
+  | "duplicate_contribution"
+  | "unknown_hook"
+  | "unknown_contribution"
+  | "missing_hook_handler";
 
 export class ContractError extends Error {
   readonly code: IssueCode;
@@ -18,11 +28,7 @@ export class ContractError extends Error {
   }
 }
 
-export function fail(
-  code: IssueCode,
-  path: string,
-  message: string,
-): never {
+export function fail(code: IssueCode, path: string, message: string): never {
   throw new ContractError(code, path, message);
 }
 
@@ -77,16 +83,15 @@ export function expectShape(
 export function expectString(
   value: unknown,
   path: string,
-  opts: { min?: number; max?: number; pattern?: RegExp; patternHint?: string } = {},
+  opts: {
+    min?: number;
+    max?: number;
+    pattern?: RegExp;
+    patternHint?: string;
+  } = {},
 ): string {
   if (typeof value !== "string")
     fail("invalid_type", path, `expected string, got ${show(value)}`);
-  if (value.length < (opts.min ?? 1))
-    fail(
-      opts.min === 0 ? "invalid_type" : "invalid_value",
-      path,
-      `expected string of at least ${opts.min ?? 1} character(s)`,
-    );
   if (value.length > (opts.max ?? 4000))
     fail(
       "invalid_value",
@@ -99,6 +104,12 @@ export function expectString(
       path,
       `expected ${opts.patternHint ?? "matching " + opts.pattern}, got ${show(value)}`,
     );
+  if (value.length < (opts.min ?? 1))
+    fail(
+      opts.min === 0 ? "invalid_type" : "invalid_value",
+      path,
+      `expected string of at least ${opts.min ?? 1} character(s)`,
+    );
   return value;
 }
 
@@ -110,9 +121,17 @@ export function expectInteger(
   if (typeof value !== "number" || !Number.isSafeInteger(value))
     fail("invalid_type", path, `expected safe integer, got ${show(value)}`);
   if (opts.min !== undefined && value < opts.min)
-    fail("invalid_value", path, `expected integer >= ${opts.min}, got ${value}`);
+    fail(
+      "invalid_value",
+      path,
+      `expected integer >= ${opts.min}, got ${value}`,
+    );
   if (opts.max !== undefined && value > opts.max)
-    fail("invalid_value", path, `expected integer <= ${opts.max}, got ${value}`);
+    fail(
+      "invalid_value",
+      path,
+      `expected integer <= ${opts.max}, got ${value}`,
+    );
   return value;
 }
 
@@ -161,9 +180,17 @@ export function expectArray<T>(
   const min = opts.min ?? 0;
   const max = opts.max ?? 1000;
   if (value.length < min)
-    fail("invalid_value", path, `expected at least ${min} item(s), got ${value.length}`);
+    fail(
+      "invalid_value",
+      path,
+      `expected at least ${min} item(s), got ${value.length}`,
+    );
   if (value.length > max)
-    fail("invalid_value", path, `expected at most ${max} item(s), got ${value.length}`);
+    fail(
+      "invalid_value",
+      path,
+      `expected at most ${max} item(s), got ${value.length}`,
+    );
   return value.map((entry, index) => item(entry, `${path}[${index}]`));
 }
 

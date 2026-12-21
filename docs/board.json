@@ -58,7 +58,7 @@
     "work": "Create schemas for save, company, staff, location/property, project, contract, ledger, build job, artifact/version and template.",
     "accept": "Valid fixtures parse. malformed fields fail with actionable errors. schemaVersion explicit.",
     "area": "apps/game + docs",
-    "status": "Backlog",
+    "status": "Done",
     "starter": "Partial",
     "order": 4
   },

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "cmp_northlight",
+  "name": "Northlight Studio",
+  "cents": 335000,
+  "reputation": 50,
+  "capacity": 1,
+  "locationId": "loc_pinebrook",
+  "propertyId": "prp_bedroom_desk",
+  "staffIds": [
+    "stf_founder"
+  ],
+  "research": [
+    "res_responsive"
+  ],
+  "foundedDay": 1
+}

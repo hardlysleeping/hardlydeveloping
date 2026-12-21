@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "id": "tpl_cafe_menu",
+  "name": "Cafe menu with filter",
+  "artifactVersionId": "ver_early_bird_1",
+  "version": "1.0.0",
+  "capabilityVersion": 1,
+  "fields": [
+    {
+      "id": "title",
+      "label": "Business name",
+      "type": "text",
+      "default": "Early Bird",
+      "required": true
+    },
+    {
+      "id": "meta",
+      "label": "Opening line",
+      "type": "text",
+      "default": "Open daily · 7 am – 2 pm",
+      "required": true
+    },
+    {
+      "id": "showPrices",
+      "label": "Show prices",
+      "type": "boolean",
+      "default": true,
+      "required": false
+    },
+    {
+      "id": "accent",
+      "label": "Accent color",
+      "type": "color",
+      "default": "#205842",
+      "required": false
+    },
+    {
+      "id": "sections",
+      "label": "Menu sections",
+      "type": "list",
+      "default": [
+        "Food",
+        "Drinks"
+      ],
+      "required": true
+    }
+  ],
+  "editableIds": [
+    "menu.title",
+    "menu.meta",
+    "menu.group",
+    "menu.prices"
+  ],
+  "tags": [
+    "cafe",
+    "menu",
+    "filter"
+  ],
+  "supportedProfiles": [
+    "site"
+  ],
+  "provenance": {
+    "author": "HardlyDeveloping",
+    "license": "UNLICENSED",
+    "sourceArtifactId": "art_early_bird"
+  },
+  "sampleConfig": {
+    "title": "Bread Club",
+    "meta": "Open Sunday · 7 am – 1 pm",
+    "showPrices": true,
+    "accent": "#944626",
+    "sections": [
+      "Bread",
+      "Pastry"
+    ]
+  },
+  "workCreditPoints": 10
+}

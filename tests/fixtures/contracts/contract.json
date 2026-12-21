@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "ctr_early_bird",
+  "projectId": "prj_early_bird",
+  "clientName": "Mara at Early Bird Cafe",
+  "clientPriority": "Fewer phone calls about hours and prices",
+  "audience": "Commuters ordering before work",
+  "promisedActionIds": [
+    "hours",
+    "prices",
+    "filter"
+  ],
+  "requiredTestIds": [
+    "filter"
+  ],
+  "feeCents": 85000,
+  "depositCents": 17000,
+  "acceptedDay": 1,
+  "deadlineDay": 3,
+  "status": "settled",
+  "settlementKey": "contract:ctr_early_bird:settlement"
+}

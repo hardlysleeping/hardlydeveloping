@@ -28,14 +28,9 @@ export const SLUG_PATTERN = /^[a-z][a-z0-9-]{0,47}$/;
 export const PACK_CONTENT_ID_PATTERN =
   /^[a-z0-9][a-z0-9-]{0,31}\.[a-z][a-z0-9-]{0,47}$/;
 
-export function isPrefixedId(
-  value: unknown,
-  kind: IdKind,
-): value is string {
+export function isPrefixedId(value: unknown, kind: IdKind): value is string {
   if (typeof value !== "string" || value.length > 80) return false;
-  return (
-    value.startsWith(ID_PREFIXES[kind] + "_") && ID_PATTERN.test(value)
-  );
+  return value.startsWith(ID_PREFIXES[kind] + "_") && ID_PATTERN.test(value);
 }
 
 export function isPackId(value: unknown): value is string {

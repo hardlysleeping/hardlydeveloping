@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "id": "ver_early_bird_1",
+  "artifactId": "art_early_bird",
+  "parentVersionId": null,
+  "digest": "a4fd2397d26c40ea31ebecf71a90822f533f38010da4d933b0a88e99a6e1ba3d",
+  "files": {
+    "index.html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Early Bird</title><link rel=\"stylesheet\" href=\"./style.css\"><main><small>Open daily · 7 am – 2 pm</small><h1>Early Bird</h1><section></section><ul></ul></main><script src=\"./app.js\" defer></script></html>",
+    "style.css": "body{margin:0;background:#fff8e9;color:#192c29;font:17px/1.5 system-ui}main{max-width:660px;margin:auto;padding:8% 6%}",
+    "app.js": "console.log(\"Early Bird ready\");\n"
+  },
+  "provenance": {
+    "source": "starter",
+    "recipeId": "base.cafe",
+    "recipeVersion": "1.0.0",
+    "packVersions": {
+      "base": "1.0.0",
+      "weekend": "1.0.0"
+    },
+    "model": null,
+    "jobId": null
+  },
+  "manifest": {
+    "entry": "index.html",
+    "fileNames": [
+      "app.js",
+      "index.html",
+      "style.css"
+    ],
+    "totalBytes": 485
+  },
+  "dataSchemaVersion": 1,
+  "editableFields": [
+    "menu.title",
+    "menu.meta",
+    "menu.group"
+  ],
+  "evidenceRefs": [
+    "hours",
+    "prices",
+    "filter"
+  ]
+}

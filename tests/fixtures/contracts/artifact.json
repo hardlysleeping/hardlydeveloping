@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "art_early_bird",
+  "title": "Early Bird",
+  "profile": "site",
+  "createdAtDay": 1,
+  "parentArtifactId": null,
+  "latestVersionId": "ver_early_bird_1",
+  "ownerSaveId": "save_main"
+}

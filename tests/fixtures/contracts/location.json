@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "loc_pinebrook",
+  "name": "Pinebrook",
+  "city": "Pinebrook",
+  "region": "Valley",
+  "description": "Quiet small town with local shopfronts.",
+  "salaryModifierBps": 9000,
+  "propertyCostModifierBps": 9500,
+  "clientPoolModifierBps": 9000
+}

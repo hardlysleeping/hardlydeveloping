@@ -1,0 +1,24 @@
+[
+  {
+    "schemaVersion": 1,
+    "id": "led_early_deposit",
+    "companyId": "cmp_northlight",
+    "day": 1,
+    "week": 1,
+    "type": "deposit",
+    "cents": 17000,
+    "sourceKey": "company:cmp_northlight:contract:ctr_early_bird:deposit",
+    "memo": "20% deposit at acceptance"
+  },
+  {
+    "schemaVersion": 1,
+    "id": "led_early_settlement",
+    "companyId": "cmp_northlight",
+    "day": 3,
+    "week": 1,
+    "type": "settlement",
+    "cents": 68000,
+    "sourceKey": "company:cmp_northlight:contract:ctr_early_bird:settlement",
+    "memo": "Balance on delivery"
+  }
+]

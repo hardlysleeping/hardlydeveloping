@@ -1,0 +1,21 @@
+{
+  "schemaVersion": 0,
+  "id": "save_main",
+  "seed": 42,
+  "rngState": 42,
+  "day": 3,
+  "companyId": "cmp_northlight",
+  "activePacks": [
+    {
+      "id": "base",
+      "version": "1.0.0",
+      "stateVersion": 1,
+      "state": {}
+    },
+    {
+      "id": "weekend",
+      "version": "1.0.0",
+      "stateVersion": 1
+    }
+  ]
+}

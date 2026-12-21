@@ -4,7 +4,17 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
-Next card is HS-003. Use the fields below for each entry.
+Next card is HS-071. Use the fields below for each entry.
+
+## HS-003 · Define versioned shared schemas, IDs and migrations — Done
+
+- Files: `packages/contracts/src/{ids,validation,schemas,migrations,index}.ts`, `tests/contracts.test.ts`, `tests/fixtures/contracts/*.json` (13 fixtures), `docs/data-contracts.md`.
+- Contracts cover save, company, staff, location, property, project, contract, ledger, build job, artifact, artifact version (allowlisted file map + manifest checks + sha-256 digest shape + provenance), and template; every record requires explicit `schemaVersion: 1` and rejects unknown fields with dotted paths and stable `ContractError` codes.
+- IDs: prefixed entity IDs per kind, lowercase pack IDs, namespaced `<pack>.<slug>` content IDs; pack/template semver patterns.
+- Predictable failures: malformed types/ranges/enums/unknown fields, duplicate ledger `sourceKey`, ledger zero-cents, module credit > 40% of gross work, required test not in promised actions, settled contract missing settlementKey, traversal file path, missing entry file, manifest byte mismatch, fork provenance without parent version.
+- Commands/outcomes: `npm run format:check` passes; `npm run check` exit 0; `npm test` 18/18 pass (6 new contract tests + 12 baseline).
+- Remaining limitation: save migration table has only the starter v0→v1 step; future field changes must append steps. Other record types have no legacy versions yet (explicitly rejected if missing/malformed).
+- Next card: HS-071.
 
 ## HS-004 · Configure unit tests and CI browser smoke — Done
 
