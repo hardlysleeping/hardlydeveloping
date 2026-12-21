@@ -1,0 +1,34 @@
+# Initial evidence
+
+The starter has twelve offline unit tests, TypeScript checks, an Astro production build and a Python Playwright smoke test covering all four independent ZIP exports. The smoke runs first-party fixtures at a 375 px viewport. The board was checked for stable unique IDs and ordered dependencies, browser storage, filtering and JSON/CSV output.
+
+Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
+
+Next card is HS-002. Use the fields below for each entry.
+
+## HS-001 · Reproduce and lock the Astro starter — Done
+
+- Project identity renamed HardlyStudio → HardlyDeveloping in package name/lockfile, app header/title, README, AGENTS, docs filenames and board heading. No HardlyStudio references remain outside node_modules.
+- Environment: Bazzite 45 (Linux 7.3.6-ogc4.1.fc45.x86_64), Node v24.24.0 via nvm, npm 11.21.3, Python 3.15.2, Playwright Chromium 1248.
+- Files: package.json, package-lock.json, apps/game/src/lib/Studio.svelte, apps/game/src/pages/index.astro, docs/HardlyDeveloping-*.{md,html}, docs/board.json, docs/progress.md, .github/workflows/ci.yml.
+- Commands and outcomes:
+  - `npm ci` — installed from the committed lockfile.
+  - `npm run check` — exit 0 (tsc --noEmit).
+  - `npm test` — 12/12 tests pass.
+  - `npm run build` — exit 0, static build of 1 page into apps/game/dist.
+  - `npm run demo` — exit 0, exported output/base.cafe, output/base.tasks, output/base.arcade.
+  - `python3 tests/smoke.py` (CHROMIUM_PATH pointing at Chromium 1248) — "Browser + four exports passed" at 375×812: four independently delivered ZIPs extracted and served, cafe filter, task persistence across reload, theme toggle, final cash $6,450.
+  - `npm run plan:team` — exit 0 (dry-run proposals only).
+- CI: workflow runs install, check, test, build, demo and the Playwright smoke with no API keys. Hosted CI has not run yet (repository is local-only).
+- Remaining limitation: the live DeepSeek path is not exercised (needs an approved key/spend); smoke needs Python Playwright with Chromium.
+- Next card: HS-002.
+
+## HS-XXX · change
+- Acceptance evidence and files
+- Commands and outcomes
+- Remaining limitation or blocker
+- Next eligible task
+
+## v2.1 · team planning starter
+
+Added HS-101–107 with three MVP, three next-release and one long-term task. The dry-run planner and four additional tests cover default single-writer behavior, useful role guidance, disjoint matching assignments, invalid inputs, budget and capacity limits. No team dispatch or live provider calls have been implemented here. Existing prototype execution remains unchanged. See HS-101 and HS-102 for the integration boundary.

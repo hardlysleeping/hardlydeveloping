@@ -1,0 +1,31 @@
+{
+  "name": "hardlydeveloping",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "dev": "astro dev --root apps/game",
+    "build": "astro build --root apps/game",
+    "demo": "node tools/demo.ts",
+    "generate": "node tools/generate.ts",
+    "check": "tsc --noEmit",
+    "plan:team": "node tools/plan-team.ts",
+    "sync:board": "node tools/sync-board.ts"
+  },
+  "dependencies": {
+    "@astrojs/svelte": "9.1.7",
+    "astro": "7.5.2",
+    "fflate": "0.8.4",
+    "svelte": "5.63.0"
+  },
+  "devDependencies": {
+    "@types/node": "24",
+    "prettier": "^3.10.3",
+    "prettier-plugin-svelte": "^4.2.0",
+    "typescript": "5.9.3"
+  }
+}

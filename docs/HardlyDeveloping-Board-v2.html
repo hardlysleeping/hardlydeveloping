@@ -1,0 +1,1949 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HardlyDeveloping · Delivery board</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f7f6f0;color:#1b3434;font:15px/1.5 system-ui}main{max-width:1080px;margin:auto;padding:32px 5%}h1{font:700 clamp(32px,6vw,52px)/1.05 Georgia;letter-spacing:-1.5px;margin:12px 0}p{max-width:75ch}header{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}nav,.bar{display:flex;gap:8px;flex-wrap:wrap;margin:15px 0}button,select,input,.import{font:inherit;color:inherit;background:white;border:1px solid #bbc7c0;padding:8px 11px;border-radius:8px;min-width:0;max-width:100%;cursor:pointer}button:hover,.import:hover{border-color:#1e6951}input{flex:1;min-width:160px}#json,#next{background:#185541;color:white}progress{width:100%;height:12px;accent-color:#185541}small,#count{font-size:13px;color:#526565}h2{margin:28px 0 8px;font-size:18px}article{background:white;border:1px solid #d6dcd5;margin:6px 0;border-radius:10px;display:flex;align-items:start;gap:6px;padding:12px}article select{font-size:13px}details{flex:1;min-width:0}summary{cursor:pointer;font-weight:650;overflow-wrap:anywhere}summary small{font-weight:500;margin-right:8px}details p{margin:8px 12px;overflow-wrap:anywhere}summary span{display:block;color:#607468;font-size:12px;font-weight:500;margin-left:16px}article[data-state="Done"]{background:#e4f2e7}article[data-state="Blocked"]{background:#ffeadb}#notice{color:#9f3816}label{display:inline-block}#nextline{font-weight:600}footer{margin:30px 0}@media(max-width:560px){article{display:block}article select{margin:8px 0 0 16px}main{padding:20px 4%}}
+</style><main>
+<header><div><small>HARDLYDEVELOPING / DELIVERY BOARD · V2.1</small><h1>From bedroom to tower</h1></div><nav><button id="json">Save JSON</button><button id="csv">Export CSV</button><label class="import">Load progress<input type="file" id="load" hidden accept=".json"></label></nav></header>
+<p>Search for “Team orchestration” to see the seven new tasks. Open a task for its implementation notes, dependencies and acceptance test. A partial starter still needs verification. Status changes stay in this browser when storage is available. Save JSON to move progress or back it up.</p>
+<div id="notice" role="status"></div><div id="stats"></div><progress id="progress"></progress>
+<p id="nextline"></p>
+<div class="bar"><input type="search" id="query" placeholder="Search tasks or IDs" aria-label="Search tasks"><select id="milestone" aria-label="Milestone"></select><select id="status" aria-label="Status"></select><button id="next">Unblocked only</button><button id="all">Clear filters</button></div>
+<div id="count"></div><div id="tasks"></div><footer>Dependency order is the suggested build order. The release gate is HS-055. Items after M4 are expansions.</footer>
+</main><script type="application/json" id="data">[
+  {
+    "id": "HS-001",
+    "milestone": "M0",
+    "priority": "P0",
+    "epic": "Foundation",
+    "title": "Reproduce and lock the Astro starter",
+    "depends": [],
+    "work": "Use Node 24 and npm ci. Verify Astro, Svelte, TS, demo fixtures and ZIP workflow. Record platform and commands.",
+    "accept": "Fresh checkout passes check, test, build and the four-export smoke. Lockfile committed.",
+    "area": "apps/game + docs",
+    "status": "Done",
+    "starter": "Partial",
+    "order": 1
+  },
+  {
+    "id": "HS-002",
+    "milestone": "M0",
+    "priority": "P0",
+    "epic": "Foundation",
+    "title": "Record architecture, scope and licensing decisions",
+    "depends": [
+      "HS-001"
+    ],
+    "work": "Document package boundaries, P0 exclusions, ADR for model/preview trust boundary and reference provenance.",
+    "accept": "ADRs reviewed. third-party notice ledger created. no unlicensed code or art copied.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 2
+  },
+  {
+    "id": "HS-004",
+    "milestone": "M0",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Configure unit tests and CI browser smoke",
+    "depends": [
+      "HS-001"
+    ],
+    "work": "Set Vitest, formatting, lint, typecheck and Playwright CI. mock AI with deterministic fixtures.",
+    "accept": "Clean CI runs without external API keys. one browser smoke test passes.",
+    "area": "tests + packages/qa",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 3
+  },
+  {
+    "id": "HS-003",
+    "milestone": "M0",
+    "priority": "P0",
+    "epic": "Contracts",
+    "title": "Define versioned shared schemas, IDs and migrations",
+    "depends": [
+      "HS-001",
+      "HS-002"
+    ],
+    "work": "Create schemas for save, company, staff, location/property, project, contract, ledger, build job, artifact/version and template.",
+    "accept": "Valid fixtures parse. malformed fields fail with actionable errors. schemaVersion explicit.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 4
+  },
+  {
+    "id": "HS-071",
+    "milestone": "M0",
+    "priority": "P0",
+    "epic": "Extensions",
+    "title": "Freeze v1 pack contracts",
+    "depends": [
+      "HS-003"
+    ],
+    "work": "Implement namespace, API version, dependency, save schema and hook manifests. Load local trusted defaults in fixed order.",
+    "accept": "Duplicate IDs, cycles and incompatible versions produce named errors. Removing optional art preserves play.",
+    "area": "extensions + packages/contracts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 5
+  },
+  {
+    "id": "HS-072",
+    "milestone": "M0",
+    "priority": "P0",
+    "epic": "Presentation",
+    "title": "Separate visual state, themes and renderer lifecycle",
+    "depends": [
+      "HS-003"
+    ],
+    "work": "Move CSS room to a renderer with mount, render and dispose. Define read-only Scene and independent design tokens.",
+    "accept": "Two palettes and a text fallback show the same cash, day and staff. Theme swaps leave save checksum unchanged.",
+    "area": "apps/game/src/renderers",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 6
+  },
+  {
+    "id": "HS-005",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Build deterministic action reducer and seeded RNG",
+    "depends": [
+      "HS-003",
+      "HS-004"
+    ],
+    "work": "Pure domain package with NewGame, AdvanceDay and validated actions. RNG state stored.",
+    "accept": "Same seed/action sequence produces byte-equivalent domain snapshot. invalid action leaves state unchanged.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 7
+  },
+  {
+    "id": "HS-006",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Persistence",
+    "title": "Create local game and global portfolio repositories",
+    "depends": [
+      "HS-003",
+      "HS-004"
+    ],
+    "work": "Dexie tables for saves, artifacts, versions, ledger and jobs. atomic updates, no raw API keys.",
+    "accept": "Reload retains a saved action and version. new game retains existing portfolio. transaction rollback tested.",
+    "area": "packages/persistence",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 8
+  },
+  {
+    "id": "HS-007",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Content",
+    "title": "Author initial categories and original starter briefs",
+    "depends": [
+      "HS-003"
+    ],
+    "work": "Design service site, local utility app and playable mini-game. feature costs and requirements. no logos/copied assets.",
+    "accept": "Three distinct categories validate and generate reachable early opportunities.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 9
+  },
+  {
+    "id": "HS-012",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Artifacts",
+    "title": "Implement artifact manifest and safe file validator",
+    "depends": [
+      "HS-003",
+      "HS-004"
+    ],
+    "work": "Text/blob files, safe path allowlist, required index, limits and hashes. no package manager or shell.",
+    "accept": "Reject traversal, absolute paths, prohibited extensions, oversized files and missing entry. good fixture passes.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 10
+  },
+  {
+    "id": "HS-008",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Implement time controls and durable tick processing",
+    "depends": [
+      "HS-005",
+      "HS-006"
+    ],
+    "work": "Explicit advance day/week, pause and speed. no tab-closed progression, resource caps.",
+    "accept": "Test daily/weekly boundary, pause, reload and no duplicate weekly tick.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 11
+  },
+  {
+    "id": "HS-009",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Implement company cash ledger and first contract settlement",
+    "depends": [
+      "HS-005",
+      "HS-007"
+    ],
+    "work": "Integer cents, opening balance, deposit, final receipt, projected cost, due day and cancellation settlement.",
+    "accept": "Balances reconcile from ledger. duplicate settlement rejected. starter contract pays once.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 12
+  },
+  {
+    "id": "HS-013",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Artifacts",
+    "title": "Build original service website starter",
+    "depends": [
+      "HS-007",
+      "HS-012"
+    ],
+    "work": "Responsive landing/menu/contact info, structured config, local assets. no fake sending behavior.",
+    "accept": "Served starter displays mobile/desktop and menu/contact paths work. no network requests needed.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 13
+  },
+  {
+    "id": "HS-014",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Artifacts",
+    "title": "Implement isolated preview wrapper and capability policy",
+    "depends": [
+      "HS-012",
+      "HS-002"
+    ],
+    "work": "Sandboxed iframe, CSP, minimal/no permissions, no same-origin, restart and bounded bridge architecture. document limitations.",
+    "accept": "Fixtures can't read host DOM, trigger top navigation or fetch external endpoint in supported test paths. output remains visually usable.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 14
+  },
+  {
+    "id": "HS-073",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Ideas",
+    "title": "Generate practical briefs from local catalogs",
+    "depends": [
+      "HS-007",
+      "HS-071"
+    ],
+    "work": "Combine compatible audience, need, constraint, delivery pack and measurable tasks. Seed deal IDs and cooldowns. Allow free brief and locked fields.",
+    "accept": "100 seeds yield valid choices. Locking audience preserves it through reroll. No generation calls.",
+    "area": "extensions/base/ideas",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 15
+  },
+  {
+    "id": "HS-010",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Game loop",
+    "title": "Generate contract offers and project brief builder",
+    "depends": [
+      "HS-007",
+      "HS-009",
+      "HS-073"
+    ],
+    "work": "Seed eligible offers, category/features/styles, scope, work estimate, target deadline and acceptance.",
+    "accept": "Select offer and see coherent brief, work estimate and costs. duplicate acceptance blocked.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 16
+  },
+  {
+    "id": "HS-075",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Extensions",
+    "title": "Prove an external content pack",
+    "depends": [
+      "HS-071",
+      "HS-073"
+    ],
+    "work": "Move weekend bakery rules out of the starter switch into an independently registered recipe and template.",
+    "accept": "Enable or disable pack without editing core. Save with missing recipe opens in recovery. Original portfolio is readable.",
+    "area": "extensions + packages/contracts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 17
+  },
+  {
+    "id": "HS-011",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Game loop",
+    "title": "Implement development workload and project transitions",
+    "depends": [
+      "HS-005",
+      "HS-008",
+      "HS-010"
+    ],
+    "work": "Founder work capacity, planning/developing/awaiting build/review/delivered, cancellation and deadline grace.",
+    "accept": "Progress only on valid ticks. no launch before required artifact review. failure cannot double-charge simulated costs.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 18
+  },
+  {
+    "id": "HS-074",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Ideas",
+    "title": "Save, remix and compare ideas",
+    "depends": [
+      "HS-006",
+      "HS-073",
+      "HS-010"
+    ],
+    "work": "Offer a shortlist, reroll unlocked fields, scope and custom instructions with duplicates suppressed.",
+    "accept": "A saved idea survives reload and can become an independent project or client variant.",
+    "area": "extensions/base/ideas",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 19
+  },
+  {
+    "id": "HS-015",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Artifacts",
+    "title": "Commit immutable versions and link review to game project",
+    "depends": [
+      "HS-006",
+      "HS-011",
+      "HS-012",
+      "HS-013"
+    ],
+    "work": "Starter preview version + exact ID approved. create atomic commit, preserve old versions.",
+    "accept": "User reviews first artifact and approves. reload shows same version. simulation records actual artifact link.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 20
+  },
+  {
+    "id": "HS-016",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Export",
+    "title": "Build portable static ZIP packager",
+    "depends": [
+      "HS-012",
+      "HS-013",
+      "HS-015"
+    ],
+    "work": "Source files, README, manifest, optional config, provenance. no credentials or game dependencies.",
+    "accept": "Extract and serve ZIP independently. original page works with no game runtime. path and secret checks pass.",
+    "area": "packages/artifacts/export",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 21
+  },
+  {
+    "id": "HS-017",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "UI",
+    "title": "Build original studio HUD and first project screen",
+    "depends": [
+      "HS-008",
+      "HS-010",
+      "HS-011",
+      "HS-015",
+      "HS-072"
+    ],
+    "work": "Bedroom scene, cash, time, contract choices, project status, preview and export action.",
+    "accept": "Player can see and progress first project without developer tools. desktop and mobile basic flows work.",
+    "area": "apps/game/src",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 22
+  },
+  {
+    "id": "HS-018",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Automate offline vertical-slice playthrough",
+    "depends": [
+      "HS-009",
+      "HS-014",
+      "HS-016",
+      "HS-017",
+      "HS-074",
+      "HS-075"
+    ],
+    "work": "New game -> contract -> brief -> work -> starter -> review -> deliver -> export -> reload.",
+    "accept": "Playwright completes journey and confirms cash, exact artifact/version and independent export. no provider needed.",
+    "area": "tests + packages/qa",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 23
+  },
+  {
+    "id": "HS-019",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "AI gateway",
+    "title": "Add private Hono gateway for direct DeepSeek",
+    "depends": [
+      "HS-002",
+      "HS-003",
+      "HS-004"
+    ],
+    "work": "Adapt CLI provider into authenticated same-origin generation and review routes. Fixed destination, body caps, timeouts, redacted errors.",
+    "accept": "Mocks cover success, cancellation, rate limiting and denied session. Offline mode needs no gateway.",
+    "area": "apps/gateway",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 24
+  },
+  {
+    "id": "HS-025",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Artifacts",
+    "title": "Implement project-scoped preview data bridge",
+    "depends": [
+      "HS-014",
+      "HS-006"
+    ],
+    "work": "Validate source/nonce/schema, allowed storage operations only, per-project quota. export uses native local adapter.",
+    "accept": "Local app persists across preview reload. malicious frame can't read another project or access credentials. independent export works.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 25
+  },
+  {
+    "id": "HS-027",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Artifacts",
+    "title": "Build playable mini-game starter",
+    "depends": [
+      "HS-007",
+      "HS-012",
+      "HS-014"
+    ],
+    "work": "Original simple arena or reaction game with keyboard/touch input, score, restart and local assets.",
+    "accept": "Actual game responds to input, scoring works and restart resets state. exported game independently playable.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 26
+  },
+  {
+    "id": "HS-029",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Templates",
+    "title": "Expose template fields and stable edit IDs",
+    "depends": [
+      "HS-012",
+      "HS-015",
+      "HS-013"
+    ],
+    "work": "Represent brand, text, local assets and theme defaults as typed data. Publish a field form for forks. Reserve element IDs for future editing.",
+    "accept": "Changing brand and content affects the fork only. Inputs escape safely. Full visual editor stays deferred.",
+    "area": "packages/artifacts/templates",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 27
+  },
+  {
+    "id": "HS-020",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "AI gateway",
+    "title": "Configure direct DeepSeek and test connection",
+    "depends": [
+      "HS-019"
+    ],
+    "work": "Read server environment key in local pilot. Select an allowed model from config. Show provider readiness without sending prompts.",
+    "accept": "Missing key disables generation only. Browser never receives key. Public deployment requires authenticated access and cost controls.",
+    "area": "apps/gateway",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 28
+  },
+  {
+    "id": "HS-021",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "AI jobs",
+    "title": "Implement brief compiler and constrained response schema",
+    "depends": [
+      "HS-010",
+      "HS-012",
+      "HS-019"
+    ],
+    "work": "Project requirements, theme, supported features, current small file map and scope in typed model prompt. validated response.",
+    "accept": "Prompt excludes credentials and game-wide state. mocked valid output parses. malformed fails safely.",
+    "area": "apps/gateway + packages/artifacts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 29
+  },
+  {
+    "id": "HS-026",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Artifacts",
+    "title": "Build local utility starter with real interactions",
+    "depends": [
+      "HS-007",
+      "HS-012",
+      "HS-025"
+    ],
+    "work": "Task or expense tracker with add/edit/delete and local persistence, config and responsive layout.",
+    "accept": "Manual + automated flow verifies create, edit, delete, reload in preview and exported app.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 30
+  },
+  {
+    "id": "HS-022",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "AI jobs",
+    "title": "Implement budget approval, limits and request lifecycle",
+    "depends": [
+      "HS-019",
+      "HS-020",
+      "HS-021",
+      "HS-006"
+    ],
+    "work": "Model max tokens/calls, estimates or unknown pricing, cancel/timeout, idempotency and explicit retry. Record separate consent for generation and optional review.",
+    "accept": "One approval sends bounded request. cancellation/timeout/failure visible. no duplicate charge-causing automatic replay. usage tracked when available.",
+    "area": "apps/gateway + packages/artifacts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 31
+  },
+  {
+    "id": "HS-031",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Templates",
+    "title": "Implement reusable capability/module catalog",
+    "depends": [
+      "HS-029",
+      "HS-012",
+      "HS-021"
+    ],
+    "work": "Save tested original component/module with compatibility tags and references, select for new brief, capped work bonus.",
+    "accept": "Compatible module reused as actual source. incompatible module rejected. work estimate shows reuse benefit.",
+    "area": "packages/artifacts/templates",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 32
+  },
+  {
+    "id": "HS-097",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "AI jobs",
+    "title": "Render a playable baseline immediately",
+    "depends": [
+      "HS-013",
+      "HS-026",
+      "HS-027",
+      "HS-021"
+    ],
+    "work": "Instantiate the closest approved local recipe with real controls before waiting on AI. Flag unmet custom requirements.",
+    "accept": "All three baseline profiles are interactive with a deliberately stalled model. No AI badge on starter-only output.",
+    "area": "apps/gateway + packages/artifacts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 33
+  },
+  {
+    "id": "HS-023",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "AI jobs",
+    "title": "Review AI candidates without blocking the studio",
+    "depends": [
+      "HS-022",
+      "HS-014",
+      "HS-015"
+    ],
+    "work": "Run approved jobs asynchronously. Show last playable build, validate new candidate in isolation and commit only after approval.",
+    "accept": "Another project progresses during a delayed mock response. The waiting contract loses no deadline grace. Errors preserve prior version.",
+    "area": "apps/gateway + packages/artifacts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 34
+  },
+  {
+    "id": "HS-024",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Artifacts",
+    "title": "Add revision and rollback flow",
+    "depends": [
+      "HS-023"
+    ],
+    "work": "Base version guard, scoped full-file replacements, atomic commit, version timeline and rollback working pointer.",
+    "accept": "Revision produces new immutable version. concurrent or stale-base edits rejected. prior version viewable. launch version unchanged.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 35
+  },
+  {
+    "id": "HS-076",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Collect independent browser evidence",
+    "depends": [
+      "HS-014",
+      "HS-026",
+      "HS-027",
+      "HS-023"
+    ],
+    "work": "Run known test actions on isolated builds at 375 and 1440px. Store results, action trace, page errors and evidence IDs.",
+    "accept": "Green and intentionally broken fixtures per family produce different reports. Rerun uses fresh data. No production network.",
+    "area": "tests + packages/qa",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 36
+  },
+  {
+    "id": "HS-028",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Show functional evidence in review",
+    "depends": [
+      "HS-013",
+      "HS-026",
+      "HS-027",
+      "HS-023",
+      "HS-076"
+    ],
+    "work": "Use package probes on exact output. Distinguish passed, failed and untested. Require a real action for each capability.",
+    "accept": "Failed filter and broken reload are detected. Unknown checks remain visible. No invented scores.",
+    "area": "tests + packages/qa",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 37
+  },
+  {
+    "id": "HS-030",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Templates",
+    "title": "Implement template conversion, fork and export",
+    "depends": [
+      "HS-029",
+      "HS-016",
+      "HS-024"
+    ],
+    "work": "Derive new artifact from version, preserve provenance, export editable config and separate project ZIP.",
+    "accept": "Cafe template forks into a different working site. original remains intact. exported template can be configured offline.",
+    "area": "packages/artifacts/templates",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 38
+  },
+  {
+    "id": "HS-082",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Artifacts",
+    "title": "Link real reusable code to repeat work",
+    "depends": [
+      "HS-031",
+      "HS-024"
+    ],
+    "work": "Implement one menu or filter module in two real sites. Track content, version, approved licenses, compatibility and work reduction.",
+    "accept": "Browser probes pass on both exports. Forking brand and colors never overwrites a prior site.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 39
+  },
+  {
+    "id": "HS-098",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "AI jobs",
+    "title": "Apply feature-sized DeepSeek changes",
+    "depends": [
+      "HS-097",
+      "HS-022",
+      "HS-024"
+    ],
+    "work": "Send the smallest module contract and local dependencies. Cap the default response at 900 tokens. Stage against immutable base and run affected probes.",
+    "accept": "Test cancellation, malformed code, old version and duplicate responses. Unrelated files remain identical and failed candidate never replaces the playable version.",
+    "area": "apps/gateway + packages/artifacts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 40
+  },
+  {
+    "id": "HS-032",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "UI",
+    "title": "Build portfolio and unified build review UI",
+    "depends": [
+      "HS-023",
+      "HS-024",
+      "HS-028",
+      "HS-030"
+    ],
+    "work": "Global searchable project list, preview, revision, errors, QA, export, convert/fork. distinct real cost display.",
+    "accept": "Both starter and generated artifacts reachable across saves. user sees retry/cost, version and valid actions.",
+    "area": "apps/game/src",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 41
+  },
+  {
+    "id": "HS-077",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Rating",
+    "title": "Implement reproducible free scoring",
+    "depends": [
+      "HS-028",
+      "HS-076"
+    ],
+    "work": "Normalize trusted checklist by group, apply caps and show client-fit rationale. Store rubric version and input digest.",
+    "accept": "Golden score fixtures cover missing groups, unknown evidence, required failure and zero AI calls.",
+    "area": "packages/qa/rating",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 42
+  },
+  {
+    "id": "HS-081",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Export",
+    "title": "Deliver no-build source and ready-to-host ZIP profiles",
+    "depends": [
+      "HS-016",
+      "HS-029",
+      "HS-030"
+    ],
+    "work": "Use HTML, CSS and plain JS for sites and apps, DOM or Canvas for games. Resolve installed modules locally and include config and notices.",
+    "accept": "Serve all three profiles without package install, framework, credentials or game runtime. Source and hosted archive agree.",
+    "area": "packages/artifacts/export",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 43
+  },
+  {
+    "id": "HS-101",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Team orchestration",
+    "title": "Define build plans and single-agent MVP policy",
+    "depends": [
+      "HS-021",
+      "HS-022",
+      "HS-097"
+    ],
+    "work": "Convert selected scope, role hints and a versioned base into a validated plan. Economy only in MVP. Expose future split previews offline.",
+    "accept": "Standard MVP proposal has one writer at most for every roster size. Empty budget or missing roles cannot launch a paid job. Configuration changes never send requests.",
+    "area": "packages/core/src/orchestration.ts + packages/contracts",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 44
+  },
+  {
+    "id": "HS-102",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Team orchestration",
+    "title": "Enforce consent and one active coding request across tabs",
+    "depends": [
+      "HS-101",
+      "HS-098"
+    ],
+    "work": "Bind approvals to plan digest. Enforce one active writer, job identity and reserved call and token allowances on the server. Separate review consent.",
+    "accept": "Concurrent tabs cannot double-spend. Stale approval, interrupted request, duplicate result and late callback cannot publish or rebill. A paid retry requires approval.",
+    "area": "apps/gateway + tests",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 45
+  },
+  {
+    "id": "HS-099",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Measure latency and prove nonblocking work",
+    "depends": [
+      "HS-098",
+      "HS-076",
+      "HS-102"
+    ],
+    "work": "Use delayed mock and real approved builds. Capture baseline time, queue time, time to first accepted feature, total calls, usage and regression results.",
+    "accept": "At 30s delay and offline, work, cancel and export still function. Report p50 and p95 with sample size and actual hardware. No silent retries.",
+    "area": "tests + packages/qa",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 46
+  },
+  {
+    "id": "HS-033",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Security",
+    "title": "Adversarial preview, gateway and export tests",
+    "depends": [
+      "HS-014",
+      "HS-019",
+      "HS-025",
+      "HS-032"
+    ],
+    "work": "Fixtures for parent access, credential/external routing, navigation, cross-project messages, unsafe paths and request sizes. record actual limits.",
+    "accept": "Gate passes covered attacks without leaking keys/state. remaining limitations documented. hosted AI blocked if isolation fails.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 47
+  },
+  {
+    "id": "HS-078",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Rating",
+    "title": "Compile concise persona review packet",
+    "depends": [
+      "HS-077",
+      "HS-021"
+    ],
+    "work": "Summarize client, audience, tasks, observed results and known preferences. Strip secrets, source and free-form logs. Bound packet and output.",
+    "accept": "Oversize packet shrinks without losing critical failures or falls back. No raw user data. Show exact payload preview.",
+    "area": "packages/qa/rating",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 48
+  },
+  {
+    "id": "HS-079",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Rating",
+    "title": "Opt-in DeepSeek persona review",
+    "depends": [
+      "HS-078",
+      "HS-022"
+    ],
+    "work": "One approved text call evaluates client and audience together. Require evidence IDs. Cache valid result by inputs. No tool access.",
+    "accept": "Forged evidence, timeout and malformed response fall back to rules. Repeated opening is free. Score shift is at most ten.",
+    "area": "packages/qa/rating",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 49
+  },
+  {
+    "id": "HS-080",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "Rating",
+    "title": "Connect ratings, revision diff and feedback",
+    "depends": [
+      "HS-079",
+      "HS-032"
+    ],
+    "work": "Show what worked, top fix, evidence and before vs after. Pin evaluation for published version. Never reroll for a better score.",
+    "accept": "A fixed failure changes the relevant checks. Reopening never recharges or resettles. User can skip AI.",
+    "area": "packages/qa/rating",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 50
+  },
+  {
+    "id": "HS-034",
+    "milestone": "M2",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Connected-generation acceptance smoke",
+    "depends": [
+      "HS-023",
+      "HS-024",
+      "HS-026",
+      "HS-027",
+      "HS-028",
+      "HS-033",
+      "HS-080",
+      "HS-081",
+      "HS-082",
+      "HS-099"
+    ],
+    "work": "Test mocked generation/revision for all 3 archetypes. manual real-provider run with approved user/operator credentials and costs.",
+    "accept": "Generated real website, app and game are revised and tested. real smoke results recorded or explicitly pending if credentials unavailable.",
+    "area": "tests + packages/qa",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 51
+  },
+  {
+    "id": "HS-035",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Economy",
+    "title": "Implement synthetic markets, demand trends and rivals",
+    "depends": [
+      "HS-005",
+      "HS-008",
+      "HS-007"
+    ],
+    "work": "Data-driven cohort demand and 6–10 rival entities, weekly seeded market changes and readable effects.",
+    "accept": "Same seed yields same trends. changing demand shifts offers/product attractiveness. no model calls.",
+    "area": "packages/core/economy",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 52
+  },
+  {
+    "id": "HS-036",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Economy",
+    "title": "Implement independent product launch and pricing",
+    "depends": [
+      "HS-011",
+      "HS-015",
+      "HS-028",
+      "HS-035"
+    ],
+    "work": "Choose product vs contract, launch reviewed version, free/ad/one-time/subscription simulated modes. launch/retire.",
+    "accept": "Published listing tracks exact artifact version. price changes and retire effects explicit. no real payment.",
+    "area": "packages/core/economy",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 53
+  },
+  {
+    "id": "HS-038",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Economy",
+    "title": "Implement template listings and simulated sales",
+    "depends": [
+      "HS-030",
+      "HS-035",
+      "HS-009"
+    ],
+    "work": "Offer template after registration, price/demand, weekly ledger and reuse relationship.",
+    "accept": "Templates can list or unlist. predictable sales under test seed. real export independent of listing.",
+    "area": "packages/core/economy",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 54
+  },
+  {
+    "id": "HS-037",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Economy",
+    "title": "Implement customer acquisition, churn and weekly receipts",
+    "depends": [
+      "HS-036",
+      "HS-009",
+      "HS-035"
+    ],
+    "work": "Bounded cohorts, competition/demand, user counts, maintenance, simulated MRR and ledger entries.",
+    "accept": "No negative users. weekly receipts reconcile. retirement stops revenue. quality/price affects outcomes with controlled seed.",
+    "area": "packages/core/economy",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 55
+  },
+  {
+    "id": "HS-039",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Economy",
+    "title": "Implement maintenance, operating expenses and cash runway",
+    "depends": [
+      "HS-037",
+      "HS-009"
+    ],
+    "work": "Weekly rent/payroll, support costs, cash alerts, recovery via small contracts, no destructive portfolio loss.",
+    "accept": "Ledger reconciles expenses. cash warning and recovery path visible. no duplicated charges on reload.",
+    "area": "packages/core/economy",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 56
+  },
+  {
+    "id": "HS-086",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Economy",
+    "title": "Make launch and competing products respond to tested quality",
+    "depends": [
+      "HS-080",
+      "HS-037"
+    ],
+    "work": "Feed bounded quality into acquisition, reputation and review events. Keep delivery payment, reach and real quality separate.",
+    "accept": "Equal evidence earns comparable results without paid review. Critical issue caps rating. Price and market saturation still matter.",
+    "area": "packages/core/economy",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 57
+  },
+  {
+    "id": "HS-040",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Staff",
+    "title": "Implement staff hiring and assignment",
+    "depends": [
+      "HS-005",
+      "HS-011",
+      "HS-039"
+    ],
+    "work": "Founder plus developer/design/QA/generalist, skills, wages, capacity and project assignments. Track unique assigned roles and expose team changes to the plan compiler.",
+    "accept": "Hiring changes wage/capacity. cannot assign above cap. work speed changes reproducibly. firing retains completed work.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 58
+  },
+  {
+    "id": "HS-045",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "UI",
+    "title": "Build market, products, pricing and financial panels",
+    "depends": [
+      "HS-035",
+      "HS-037",
+      "HS-038",
+      "HS-039"
+    ],
+    "work": "Contract and opportunity lists, trends/rivals, retention/receipts, pricing, template listings and ledger/runway.",
+    "accept": "Test user finds why demand/revenue changed and acts. charts match ledger and source state. empty/error states work.",
+    "area": "apps/game/src",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 59
+  },
+  {
+    "id": "HS-083",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Extensions",
+    "title": "Add deterministic rule override example",
+    "depends": [
+      "HS-071",
+      "HS-035",
+      "HS-039"
+    ],
+    "work": "Expose typed policy slots and ordered modifiers. Implement optional remote-work rent and reach tradeoff outside core.",
+    "accept": "Enabling modifies ledger and demand by declared amounts. Removing restores baseline on new save. Existing save migrates or offers recovery.",
+    "area": "extensions + packages/contracts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 60
+  },
+  {
+    "id": "HS-041",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Progression",
+    "title": "Implement property and location catalogs",
+    "depends": [
+      "HS-003",
+      "HS-005",
+      "HS-040"
+    ],
+    "work": "Fictional town, region, metro. bedroom/local office/city studio/metro suite. costs, capacities, eligibility and future IDs.",
+    "accept": "Data validates. four P0 tiers differ meaningfully. future tiers marked locked/not implemented rather than fake features.",
+    "area": "extensions/base",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 61
+  },
+  {
+    "id": "HS-042",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Progression",
+    "title": "Implement moves, expansion and opportunity modifiers",
+    "depends": [
+      "HS-041",
+      "HS-039",
+      "HS-035"
+    ],
+    "work": "Quote costs/deposit/rent/capacity, relocation confirmation, staff/project continuity and local pool refresh.",
+    "accept": "Move debits once, updates rent/pool and capacity. staff and published products intact. insufficient funds blocks. data reload correct.",
+    "area": "extensions/base",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 62
+  },
+  {
+    "id": "HS-043",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Progression",
+    "title": "Implement research, capabilities and milestones",
+    "depends": [
+      "HS-040",
+      "HS-041",
+      "HS-031"
+    ],
+    "work": "Staff-assigned research, data-driven prerequisites, product scope/reuse unlocks and goals.",
+    "accept": "Prereqs enforced. owned artifacts export independent of research. first hire/move/MRR milestones tracked once.",
+    "area": "extensions/base",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 63
+  },
+  {
+    "id": "HS-084",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Presentation",
+    "title": "Add code-based scenes and staff variants",
+    "depends": [
+      "HS-072",
+      "HS-041"
+    ],
+    "work": "Create reusable furniture and employee layers. Map placement anchors and window backgrounds to four properties.",
+    "accept": "Four locations differ in layout and skyline. No runtime art requests. Capacity remains accurate when avatar count is capped.",
+    "area": "apps/game/src/renderers",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 64
+  },
+  {
+    "id": "HS-044",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "UI",
+    "title": "Create distinct office scenes and place directory",
+    "depends": [
+      "HS-042",
+      "HS-017",
+      "HS-084"
+    ],
+    "work": "Original bedroom, local studio, city office and metro suite. responsive scene and relocation picker. locked future HQ/tower preview.",
+    "accept": "Scene/location updates after purchase/move. consequences visible. no expensive pathfinding. keyboard/mobile operable.",
+    "area": "apps/game/src",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 65
+  },
+  {
+    "id": "HS-046",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "UI",
+    "title": "Build staff assignment and research panels",
+    "depends": [
+      "HS-040",
+      "HS-043"
+    ],
+    "work": "Hire/assign/inspect staff and research. surface workload and expected simulated cost.",
+    "accept": "Can hire and allocate from phone and desktop. overbooking disabled with reason. progression is understandable.",
+    "area": "apps/game/src",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 66
+  },
+  {
+    "id": "HS-103",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Team orchestration",
+    "title": "Make assigned specialists useful offline and in Economy",
+    "depends": [
+      "HS-040",
+      "HS-046",
+      "HS-101",
+      "HS-102"
+    ],
+    "work": "Map assigned employees to work points, local modules, tests and bounded deduplicated brief hints. Preview the effect before assigning.",
+    "accept": "Compare founder with staffed team in a replay. Useful offline work improves. Hiring alone sends zero calls. Same approved feature still uses one coding call. No score bonus for headcount.",
+    "area": "extensions/base + apps/game + packages/core",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 67
+  },
+  {
+    "id": "HS-047",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Balancing",
+    "title": "Run deterministic economy and progression scenarios",
+    "depends": [
+      "HS-037",
+      "HS-038",
+      "HS-039",
+      "HS-042",
+      "HS-043",
+      "HS-086",
+      "HS-103"
+    ],
+    "work": "30/90/365-day simulation fixture, strategy playtests with early expansion and cheap-town alternative.",
+    "accept": "No impossible negative counts, runaway duplication or uncollectible deadlines. first move and recurring income viable offline. tuning data recorded.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 68
+  },
+  {
+    "id": "HS-085",
+    "milestone": "M3",
+    "priority": "P0",
+    "epic": "Assets",
+    "title": "Implement optional portrait and asset manifest",
+    "depends": [
+      "HS-084"
+    ],
+    "work": "Provide a local agent recipe for CC0 portraits. Track origin, version, checksum, license, fallback and export permission.",
+    "accept": "Missing asset and offline conditions show generated fallback. No game-only art enters product archive.",
+    "area": "extensions/base/art",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 69
+  },
+  {
+    "id": "HS-048",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "Persistence",
+    "title": "Implement versioned save and portfolio backup/import",
+    "depends": [
+      "HS-006",
+      "HS-032",
+      "HS-043"
+    ],
+    "work": "Save JSON + optional referenced files, separate portfolio backup. validation and collision fork/replace. quota warning.",
+    "accept": "Roundtrip in clean browser restores game and artifacts. new game retains portfolio. corrupt/oversized import rejected.",
+    "area": "packages/persistence",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 70
+  },
+  {
+    "id": "HS-049",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "UX",
+    "title": "Add first-run tutorial and meaningful notifications",
+    "depends": [
+      "HS-018",
+      "HS-044",
+      "HS-045",
+      "HS-046"
+    ],
+    "work": "Guided first contract, preview/delivery/export, hire and move. skip/resume, event journal.",
+    "accept": "New tester completes first project without external instructions. skips and resumes. no notification spam.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 71
+  },
+  {
+    "id": "HS-050",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "UX",
+    "title": "Polish mobile layout, keyboard and accessibility",
+    "depends": [
+      "HS-032",
+      "HS-044",
+      "HS-045",
+      "HS-046"
+    ],
+    "work": "Bottom tabs, contextual panels, focus/labels, contrast, status text, reduced motion, resize.",
+    "accept": "360px and 1440px tested. core navigation keyboard accessible. no critical overflow or hidden controls.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 72
+  },
+  {
+    "id": "HS-053",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "Deployment",
+    "title": "Provide independent export and static launch guide",
+    "depends": [
+      "HS-016",
+      "HS-026",
+      "HS-027",
+      "HS-030"
+    ],
+    "work": "README per export, extract-to-root instructions, local HTTP server, optional generic static host upload, caveats.",
+    "accept": "Tester independently serves website/app/game/template ZIP. interactions and local data work. no claim of live backend.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 73
+  },
+  {
+    "id": "HS-088",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Audit DeepSeek quality and spending",
+    "depends": [
+      "HS-034",
+      "HS-079",
+      "HS-080",
+      "HS-081",
+      "HS-082",
+      "HS-099"
+    ],
+    "work": "Track generated versions, accepted outputs, retries, actual usage, elapsed time and manual judgement per archetype. Include free control runs.",
+    "accept": "Log one real generation and revision per family with separate approved review. Compare scores to manual rubric. State unavailable evidence.",
+    "area": "tests + packages/qa",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 74
+  },
+  {
+    "id": "HS-051",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "Performance",
+    "title": "Profile storage, render and simulation",
+    "depends": [
+      "HS-047",
+      "HS-032",
+      "HS-050"
+    ],
+    "work": "Profile 50 staff and projects for 365 simulated days. Dispose idle previews and cap histories.",
+    "accept": "Publish actual device measurements for tick, heap and UI delay. Correct recurring leaks and blocked interactions.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 75
+  },
+  {
+    "id": "HS-052",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "Deployment",
+    "title": "Package offline web build and self-hosted AI gateway",
+    "depends": [
+      "HS-019",
+      "HS-033",
+      "HS-050"
+    ],
+    "work": "Static deployment docs and tiny container/same-origin gateway config with upstream credentials, model config and rate limits. no public open proxy.",
+    "accept": "Fresh install follows README. offline deploy without keys. self-host AI smoke on approved endpoint. secrets not baked into image.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 76
+  },
+  {
+    "id": "HS-087",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Add extension and theme compatibility gates",
+    "depends": [
+      "HS-075",
+      "HS-083",
+      "HS-084",
+      "HS-085",
+      "HS-048"
+    ],
+    "work": "Replay a save with a skin removed, previous pack schema, missing rule pack and changes to non-game config.",
+    "accept": "No silent loss or cash changes. Valid migration makes backup. Unresolved packs offer read-only portfolio recovery.",
+    "area": "tests + packages/qa",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 77
+  },
+  {
+    "id": "HS-054",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Rehearse complete release scenarios",
+    "depends": [
+      "HS-034",
+      "HS-047",
+      "HS-048",
+      "HS-049",
+      "HS-050",
+      "HS-051",
+      "HS-052",
+      "HS-053",
+      "HS-087",
+      "HS-088"
+    ],
+    "work": "Exercise both modes and ratings, first move through metro, independent MRR, template reuse, stand-alone deploy, backup, mobile and broken provider.",
+    "accept": "Archive receipts and test reports. Mark connected release pending until real DeepSeek checks succeed. Verify single-agent mode across tabs and offline staffing benefits.",
+    "area": "tests + packages/qa",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 78
+  },
+  {
+    "id": "HS-055",
+    "milestone": "M4",
+    "priority": "P0",
+    "epic": "Release",
+    "title": "Finalize release checklist and balance/playtest notes",
+    "depends": [
+      "HS-054"
+    ],
+    "work": "Document tested versions, limitations, license provenance, cost behavior, known issues, backups, scope gate and screenshots.",
+    "accept": "No unresolved P0 blockers. owner can reproduce demo, exports and self-host. decision record signed off.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 79
+  },
+  {
+    "id": "HS-056",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Locations",
+    "title": "Expand city catalog, talent pools and regional markets",
+    "depends": [
+      "HS-055"
+    ],
+    "work": "More fictional locations with rent/talent/contract tradeoffs and remote work. optional map view.",
+    "accept": "Two distinct viable strategies documented. moves preserve all assets. regional context influences offers.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 80
+  },
+  {
+    "id": "HS-059",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Product",
+    "title": "Add product updates, support and richer market behavior",
+    "depends": [
+      "HS-055"
+    ],
+    "work": "Release revised versions, feature demand, maintenance backlog, competitor response and new product categories.",
+    "accept": "Update retains historical published version, shifts measurable churn/demand and gives meaningful choice.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 81
+  },
+  {
+    "id": "HS-060",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Templates",
+    "title": "Add richer template and module editor/catalog",
+    "depends": [
+      "HS-055"
+    ],
+    "work": "More safe controls, import supported assets, tags and version compatibility, target categories.",
+    "accept": "Template upgrades/forks are portable. imports sanitize paths/metadata and preserve license/provenance.",
+    "area": "packages/artifacts/templates",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 82
+  },
+  {
+    "id": "HS-061",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Export",
+    "title": "Add actual optional Git repository export/sync",
+    "depends": [
+      "HS-055"
+    ],
+    "work": "User-authorized target selection, scoped token/session and preflight diff. no auto push to unknown repository.",
+    "accept": "Explicit target and confirmation before write. source matches artifact. errors leave portfolio intact.",
+    "area": "packages/artifacts/export",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 83
+  },
+  {
+    "id": "HS-062",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Deployment",
+    "title": "Build one authorized static hosting adapter",
+    "depends": [
+      "HS-053",
+      "HS-055"
+    ],
+    "work": "Choose adapter by user preference. preview, consent, no secret in published files, deployment URL/rollback results.",
+    "accept": "Real test deploy after approval. route uses exact artifact, reports verified outcome and supports repeat without duplication.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 84
+  },
+  {
+    "id": "HS-063",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "AI",
+    "title": "Improve DeepSeek patches and evaluate more adapters",
+    "depends": [
+      "HS-055"
+    ],
+    "work": "Measure file-level patch savings and rollback. Additional provider support requires a separate decision.",
+    "accept": "Compare against full-file revisions with equal QA. Unsupported model modes fall back cleanly.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 85
+  },
+  {
+    "id": "HS-064",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Platform",
+    "title": "Add optional PWA installation and offline cache",
+    "depends": [
+      "HS-055"
+    ],
+    "work": "Cache immutable game shell and starter assets. explicit updates and migrations. no cached secret requests.",
+    "accept": "Offline play works after installation. update does not lose save/artifacts. cache storage managed.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 86
+  },
+  {
+    "id": "HS-089",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Presentation",
+    "title": "Add optional Three.js diorama",
+    "depends": [
+      "HS-055",
+      "HS-072"
+    ],
+    "work": "Map shared anchors to box-based orthographic scene. Instance desks, cap crowd, dispose GPU resources and lazy load.",
+    "accept": "Switch 2D to 3D and back on one save with identical simulation. WebGL loss returns to 2D.",
+    "area": "apps/game/src/renderers",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 87
+  },
+  {
+    "id": "HS-090",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Products",
+    "title": "Add richer 2D and app profiles",
+    "depends": [
+      "HS-055",
+      "HS-081"
+    ],
+    "work": "Trusted Phaser starter for suitable games and Svelte local app recipe. Include licenses, pinned build and fallback.",
+    "accept": "Each produces matching editable source and hosted ZIP with browser tests, independent of game.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 88
+  },
+  {
+    "id": "HS-093",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Extensions",
+    "title": "Ship author kit and local pack manager",
+    "depends": [
+      "HS-055",
+      "HS-087"
+    ],
+    "work": "Scaffold typed content, renderer and rule packs with examples, checks and documented versioning. Separate trusted code from data.",
+    "accept": "An agent adds a new industry and renderer from docs. Unsafe imports rejected. Disable and rollback documented.",
+    "area": "extensions + packages/contracts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 89
+  },
+  {
+    "id": "HS-100",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Export",
+    "title": "Offer optional Astro source wrapper when requested",
+    "depends": [
+      "HS-055",
+      "HS-081"
+    ],
+    "work": "For content sites only, compose approved markup and local assets into a pinned trusted Astro recipe with content data. Keep guest code out of build hooks.",
+    "accept": "Rebuilt output matches the portable site on key actions. Default exports remain no-build.",
+    "area": "packages/artifacts/export",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 90
+  },
+  {
+    "id": "HS-057",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Property",
+    "title": "Add owned HQ and configurable company facilities",
+    "depends": [
+      "HS-056"
+    ],
+    "work": "Purchase/lease, capital costs, upgrade rooms, equipment and capacity. original visual scenes.",
+    "accept": "Company can buy/upgrade building with visible cost/capacity tradeoffs. financial history reconciles.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 91
+  },
+  {
+    "id": "HS-091",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Editor",
+    "title": "Implement constrained visual selection and style changes",
+    "depends": [
+      "HS-055",
+      "HS-029",
+      "HS-060"
+    ],
+    "work": "Click a declared region in isolated editor. Allow font, size, spacing, margin, padding, alignment and color tokens. Mobile overrides and reset.",
+    "accept": "At least two templates can be edited by keyboard or pointer without model calls. Invalid CSS rejected. Mobile override remains scoped.",
+    "area": "apps/game/src/editor",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 92
+  },
+  {
+    "id": "HS-058",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Staff",
+    "title": "Implement team leads, departments and aggregate staffing",
+    "depends": [
+      "HS-057"
+    ],
+    "work": "Teams and specialization, management overhead, delegation, batch staff summaries.",
+    "accept": "50+ staff simulated without individual render/pathfinding overhead. team decisions affect production and costs.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 93
+  },
+  {
+    "id": "HS-092",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Editor",
+    "title": "Persist edits through revision and export",
+    "depends": [
+      "HS-091",
+      "HS-024",
+      "HS-081"
+    ],
+    "work": "Store per-element override maps, undo/redo, rebase by stable ID. Show conflicts for removed nodes. Compile CSS into exports.",
+    "accept": "A revised header keeps font, spacing and mobile override. Missing ID warns. Preview, ZIP and rebuild match.",
+    "area": "apps/game/src/editor",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 94
+  },
+  {
+    "id": "HS-104",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Team orchestration",
+    "title": "Add opt-in Balanced and Maximum team proposals",
+    "depends": [
+      "HS-055",
+      "HS-103",
+      "HS-088"
+    ],
+    "work": "Expose mode, role eligibility, assignment and file ownership, scope, costs, review toggle and single-call alternative. Take minimum of all ceilings.",
+    "accept": "At five staff three independent matching modules can be proposed. Shared files collapse. No paid work when switching modes. Six is the default hard ceiling even at 1,000 employees.",
+    "area": "apps/game + packages/core + extensions/base",
+    "status": "Backlog",
+    "starter": "Partial",
+    "order": 95
+  },
+  {
+    "id": "HS-105",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Team orchestration",
+    "title": "Schedule and merge isolated specialist outputs",
+    "depends": [
+      "HS-104",
+      "HS-102",
+      "HS-081",
+      "HS-033"
+    ],
+    "work": "Add dependency and ownership checks, account reservations, separate workspaces and trusted assembly adapters. Use a mock executor first. Retain partial results privately.",
+    "accept": "Three independent modules merge into one tested version. Inject conflicts, failed checks, cancellation and stale results. Prior build remains usable. No child can self-dispatch or settle a contract.",
+    "area": "apps/gateway + packages/artifacts + packages/qa",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 96
+  },
+  {
+    "id": "HS-106",
+    "milestone": "M5",
+    "priority": "P1",
+    "epic": "Team orchestration",
+    "title": "Benchmark and qualify specialist execution per recipe",
+    "depends": [
+      "HS-105",
+      "HS-099",
+      "HS-088"
+    ],
+    "work": "Compare Economy and parallel jobs with identical briefs. Include single-file and unsuitable tasks. Measure elapsed time, token cost, QA, retries and approval outcomes.",
+    "accept": "Record mock coverage and separately approved live results. Permit specialists only for measured beneficial recipes. Economy remains default and all modes respect shared limits.",
+    "area": "tests + docs + apps/gateway",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 97
+  },
+  {
+    "id": "HS-065",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "Property",
+    "title": "Build skyscraper floors and high-level studio view",
+    "depends": [
+      "HS-058"
+    ],
+    "work": "Tower purchase/lease, floors, department allocation, aggregated scene visuals and operating costs.",
+    "accept": "Own/upgrade multiple floors. staffing aggregated. performance passes large-company scenario.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 98
+  },
+  {
+    "id": "HS-068",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "Artifacts",
+    "title": "Design secure full-stack build/run service",
+    "depends": [
+      "HS-055",
+      "HS-063"
+    ],
+    "work": "Threat model, isolated execution worker quotas, network policy, filesystem/secrets policy, per-job auth and lifecycle. no implementation before gate.",
+    "accept": "Reviewed ADR and isolation evidence required before any generated backend execution. unresolved threats block rollout.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 99
+  },
+  {
+    "id": "HS-070",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "Platform",
+    "title": "Evaluate optional portfolio sync and online sharing",
+    "depends": [
+      "HS-055",
+      "HS-060"
+    ],
+    "work": "Design explicit consent, version conflicts, bandwidth/privacy and server ownership. no silent uploads.",
+    "accept": "ADR and opt-in prototype. local-only users unaffected. exports/artifacts never auto-shared.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 100
+  },
+  {
+    "id": "HS-094",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "AI",
+    "title": "Evaluate optional deeper AI features",
+    "depends": [
+      "HS-055",
+      "HS-088"
+    ],
+    "work": "Prototype one opt-in pitch coach or negotiation response as a separate pack. No authoritative model state or background calls.",
+    "accept": "Feature disabled by default. Calls bounded and itemized. Replay uses stored events. No key leaves simulation playable.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 101
+  },
+  {
+    "id": "HS-095",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "Products",
+    "title": "Add optional 3D product profile",
+    "depends": [
+      "HS-089",
+      "HS-090"
+    ],
+    "work": "Offer trusted Three.js kit for genuinely spatial briefs with mobile fallback and export tests.",
+    "accept": "One independent 3D product launches with input, fallback and asset credits. Other profiles carry no 3D dependency.",
+    "area": "apps/game + docs",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 102
+  },
+  {
+    "id": "HS-066",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "Group",
+    "title": "Introduce subsidiaries and multi-company ownership",
+    "depends": [
+      "HS-065",
+      "HS-059"
+    ],
+    "work": "Separate companies, local offices, staff, brands, project owners and ledger. switch active company.",
+    "accept": "Player starts second company. independent finances/projects persist. portfolio global. group summary correct.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 103
+  },
+  {
+    "id": "HS-069",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "Artifacts",
+    "title": "Prototype secure backend application archetype",
+    "depends": [
+      "HS-068"
+    ],
+    "work": "One backed-data archetype in isolated jobs, validated manifests, explicit local/export deployment. no general unrestricted shell.",
+    "accept": "Separate threat tests and quotas pass. real data/CRUD tested without exposing game credentials. fallback static remains.",
+    "area": "packages/artifacts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 104
+  },
+  {
+    "id": "HS-096",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "Rating",
+    "title": "Explore interactive AI-directed test plans",
+    "depends": [
+      "HS-079",
+      "HS-088",
+      "HS-068"
+    ],
+    "work": "Allow selection from sandboxed named tests for a second pass. No arbitrary code, URLs or shell. Require cost opt-in.",
+    "accept": "Agent can choose permitted follow-up action based on evidence. Invalid action denied. Test results remain independently measured.",
+    "area": "packages/qa/rating",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 105
+  },
+  {
+    "id": "HS-067",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "Group",
+    "title": "Implement acquisition mechanics and consolidated finances",
+    "depends": [
+      "HS-066"
+    ],
+    "work": "Seed rival company valuations and acquisition decisions. group ownership graph, intercompany transactions and consolidated reporting.",
+    "accept": "Approved simulated acquisition transfers legal game ownership once. no double counting. failed purchases preserve state.",
+    "area": "packages/core",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 106
+  },
+  {
+    "id": "HS-107",
+    "milestone": "M6",
+    "priority": "P2",
+    "epic": "Team orchestration",
+    "title": "Share bounded worker queues across subsidiaries",
+    "depends": [
+      "HS-106",
+      "HS-058",
+      "HS-066"
+    ],
+    "work": "Route independent projects by department. Isolate project data, share account ceilings and show per-studio usage. Keep simulated and real ledgers separate.",
+    "accept": "Two companies cannot exceed the total grant, leak each other’s context or starve one queue. Canceling one leaves the other intact. No duplicate billing or simulated receipts.",
+    "area": "packages/core + apps/gateway + apps/game",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 107
+  }
+]</script><script>
+const $=id=>document.getElementById(id),items=JSON.parse($('data').textContent),key='hs.board.v2.107',stages=['Foundation','First contract','Real product pipeline','Studio and market','Release','Expansions','Long-term systems'],states=['Backlog','Ready','In progress','Review','Blocked','Done']
+const byId=new Map(items.map(t=>[t.id,t]))
+let openOnly=false
+function options(el,list){list.forEach(([v,l])=>el.add(new Option(l,v)))}
+options($('milestone'),[['','All milestones'],...stages.map((s,i)=>['M'+i,'M'+i+' · '+s])]);options($('status'),[['','All statuses'],...states.map(s=>[s,s])])
+function restore(obj){
+ if(!Array.isArray(obj)||![100,items.length].includes(obj.length)||new Set(obj.map(t=>t.id)).size!==obj.length||obj.some(t=>!byId.has(t.id)||!states.includes(t.status)||(obj.length===100&&Number(t.id.slice(3))>100)))throw Error('Invalid progress file')
+ obj.forEach(t=>byId.get(t.id).status=t.status)
+ if(obj.length===100)$('notice').textContent='Imported the original 100 statuses. Check the seven new team tasks and revisit affected release gates.'
+}
+function save(){try{localStorage.setItem(key,JSON.stringify(items.map(({id,status})=>({id,status}))))}catch{$('notice').textContent='Storage unavailable. Save JSON before closing.'}}
+try{const raw=localStorage.getItem(key)??localStorage.getItem('hs.board.v2.100');if(raw)restore(JSON.parse(raw))}catch{$('notice').textContent='Browser progress unavailable. Use JSON to keep changes.'}
+function node(kind,txt,parent){const x=document.createElement(kind);x.textContent=txt;parent.append(x);return x}
+function waiting(t){return t.depends.filter(id=>byId.get(id).status!=='Done')}
+function free(t){return !waiting(t).length&&!['Done','Blocked','Review'].includes(t.status)}
+function render(){
+ const q=$('query').value.toLowerCase(),m=$('milestone').value,s=$('status').value
+ const visible=items.filter(t=>(!q||JSON.stringify(t).toLowerCase().includes(q))&&(!m||t.milestone===m)&&(!s||t.status===s)&&(!openOnly||free(t)))
+ const done=items.filter(t=>t.status==='Done'),p0=items.filter(t=>t.priority==='P0')
+ $('stats').textContent=done.filter(t=>t.priority==='P0').length+' / '+p0.length+' MVP tasks complete  ·  '+done.length+' / '+items.length+' overall'
+ $('progress').max=items.length;$('progress').value=done.length
+ const n=items.find(free);$('nextline').textContent=n?'Next available  ·  '+n.id+'  '+n.title:'No available tasks. Check blocked items and reviews.'
+ $('count').textContent=visible.length+' tasks shown';$('tasks').replaceChildren();$('next').textContent=openOnly?'Show all dependencies':'Unblocked only'
+ let prev=''
+ for(const t of visible){
+  if(prev!==t.milestone){prev=t.milestone;node('h2',prev+'  /  '+stages[Number(prev.slice(1))],$('tasks'))}
+  const a=node('article','',$('tasks'));a.dataset.state=t.status
+  const d=node('details','',a),h=node('summary','',d);node('small',t.id,h);h.append(t.title)
+  node('span',[t.epic,t.priority,t.starter==='Partial'?'Partial starter':'',waiting(t).length?'Depends on '+waiting(t).join(', '):''].filter(Boolean).join(' · '),h)
+  node('p',t.work,d);node('p','Acceptance — '+t.accept,d);node('p','Area — '+t.area,d);node('p','Requires — '+(t.depends.join(', ')||'None'),d)
+  const select=node('select','',a);select.setAttribute('aria-label',t.id+' status');options(select,states.map(s=>[s,s]));select.value=t.status
+  select.onchange=()=>{t.status=select.value;save();render()}
+ }
+}
+for(const id of ['query','milestone','status'])$(id).oninput=render
+$('all').onclick=()=>{openOnly=false;for(const id of ['query','milestone','status'])$(id).value='';render()}
+$('next').onclick=()=>{openOnly=!openOnly;render()}
+function download(ext,str){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([str],{type:ext==='csv'?'text/csv':'application/json'}));a.download='HardlyDeveloping-board.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),15000)}
+$('json').onclick=()=>download('json',JSON.stringify(items,null,2))
+$('csv').onclick=()=>{const cols=Object.keys(items[0]);download('csv',[cols,...items.map(t=>cols.map(k=>t[k]))].map(r=>r.map(v=>'"'+String(v).replaceAll('"','""')+'"').join(',')).join('\r\n'))}
+$('load').onchange=async e=>{try{const f=e.target.files[0];if(!f||f.size>1000000)throw Error('Invalid file');restore(JSON.parse(await f.text()));save();render()}catch{$('notice').textContent='Choose a valid v2 board JSON file.'}e.target.value=''}
+render()
+</script></html>

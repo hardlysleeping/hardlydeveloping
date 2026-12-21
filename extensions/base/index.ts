@@ -1,0 +1,41 @@
+import type { Pack } from "../../packages/core/src/game.ts";
+export const base: Pack = {
+  api: 1,
+  id: "base",
+  version: "1.0.0",
+  ideas: [
+    {
+      id: "base.cafe",
+      kind: "site",
+      title: "Early Bird",
+      client: "Cafe owner who wants fewer phone questions",
+      audience: "Commuters ordering before work",
+      goal: "Show opening hours, prices and a working menu filter on mobile.",
+      tests: ["hours", "prices", "filter"],
+      days: 2,
+      fee: 85000,
+    },
+    {
+      id: "base.tasks",
+      kind: "app",
+      title: "Shift Notes",
+      client: "A shop lead with a shared counter device",
+      audience: "Busy opening and closing staff",
+      goal: "Add, complete and remove tasks on this device. Preserve tasks on reload.",
+      tests: ["add", "complete", "remove", "reload"],
+      days: 3,
+      fee: 125000,
+    },
+    {
+      id: "base.arcade",
+      kind: "game",
+      title: "Beacon Tap",
+      client: "A local arcade promoter",
+      audience: "Short-session mobile and keyboard players",
+      goal: "Hit a moving target five times, show a score and restart.",
+      tests: ["input", "score", "finish", "restart"],
+      days: 3,
+      fee: 110000,
+    },
+  ],
+};
