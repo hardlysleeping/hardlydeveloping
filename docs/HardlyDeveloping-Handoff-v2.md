@@ -337,6 +337,18 @@ Record generation and review separately. Track input and output tokens from prov
 
 ## 7 · Original base art and free asset procurement
 
+> **Direction update (2026-12-21, owner-approved):** the 2D default / optional-3D
+> framing below is superseded by `docs/whimsy-direction.md`. 3D is the core premise:
+> an always-visible stylized toy studio stage (station → building → city views),
+> autonomous agent-people as employees (the agents making the product are the devs at
+> their desks), AI-persona clients, and an economy/management drawer
+> (board, decisions, inbox, voice, work, settings). The player is the tycoon manager
+> and never controls an avatar. It is about economy + AI building and gamified
+> visuals of what the AI is making, not manual building/placing. The distinction is
+> real playable/viewable/exportable results. The handoff's staging, asset rules and
+> original-art constraints still apply; read the paragraphs below with that update in
+> mind.
+
 **Choose a code-drawn 2D office for the default release.** The starter already includes a room, employee, computer, window and skyline in CSS. Extend it into a small illustrated diorama with a consistent palette, warm task lighting and silhouettes. Let full-body people use six to eight simple shapes, multiple hair and clothing choices and two poses. Animate a typing hand or blinking monitor on activity. Use reduced-motion alternatives. Pin appearance by staff ID so work assignments do not change identity. Avoid a Blender dependency.
 
 | Subject | Base plan | Optional replacement and procurement |

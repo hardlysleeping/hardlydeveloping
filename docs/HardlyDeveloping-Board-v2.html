@@ -1902,6 +1902,140 @@
     "status": "Backlog",
     "starter": "Planned",
     "order": 107
+  },
+  {
+    "id": "HS-108",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Presentation",
+    "title": "Build the tycoon stage renderer with Three.js",
+    "depends": [
+      "HS-072",
+      "HS-017"
+    ],
+    "work": "Add Three.js to apps/game and build the always-visible stylized 3D studio room from procedural primitives (desk, monitor, chair, window sky, door, bed, rug, lamp, cash jar): warm soft lighting, drifting clouds, day/night tint. Extend the read-only Scene projection with the presentation hints it needs (anchors, agent state/activity, latest delivery, props, day mood). Keep mount/render/dispose; the CSS room and text fallback remain and show the same state. Supersedes HS-089 optional framing.",
+    "accept": "The stage renders the studio with no external art/runtime requests and no renderer mutation of simulation state; WebGL loss or missing Three.js falls back to CSS/text; the same save reads identically across renderers; reduced-motion honoured.",
+    "area": "apps/game/src/renderers + apps/game/src/lib",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 108
+  },
+  {
+    "id": "HS-109",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Presentation",
+    "title": "Animate the autonomous agent at the desk",
+    "depends": [
+      "HS-108"
+    ],
+    "work": "Procedural founder/dev agent character pinned by staff ID at the workstation. Autonomous animation states driven only by the simulation: idle bob, typing, thought bubbles, stretch, cheer, slump/sleep.",
+    "accept": "Animation state derives solely from the read-only Scene activity/state; identity stays stable across assignments; reduced-motion alternative; no input moves or controls the character; the founder reads as the dev-agent.",
+    "area": "apps/game/src/renderers",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 109
+  },
+  {
+    "id": "HS-110",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "UI",
+    "title": "Open contextual in-world popups over the stage",
+    "depends": [
+      "HS-108",
+      "HS-017"
+    ],
+    "work": "Stage-first flow: phone/pinboard opens chunky offer cards; brief popup shows scope/deadline/fee; one real effort-allocation decision with cost/risk preview; pause/1x/4x controls over the stage. All actions dispatch through the existing pure reducer.",
+    "accept": "Offer-brief-allocate-work can be driven from the stage at desktop and 360px with keyboard access; the default screen is the stage, not raw forms; the existing M1 flow still passes; ledger/export/settings move behind the drawer.",
+    "area": "apps/game/src/lib + apps/game/src/renderers",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 110
+  },
+  {
+    "id": "HS-111",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Add a production allocation decision to the simulation",
+    "depends": [
+      "HS-108"
+    ],
+    "work": "Add one real in-work choice to the pure core: allocation/reallocation that trades work points/quality against deadline risk, integer-deterministic and schema-migrated for saves; visible in the stage preview.",
+    "accept": "Allocation/reallocation changes work points, deadline risk or quality predictably, replay-identical for the same seed/actions; old saves migrate; reload keeps the decision; no checkbox-only job remains.",
+    "area": "packages/core/src + packages/contracts",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 111
+  },
+  {
+    "id": "HS-112",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Presentation",
+    "title": "Ship review and coin feedback with sound",
+    "depends": [
+      "HS-108",
+      "HS-017"
+    ],
+    "work": "Review stamps roll and settle with a score and fictional critics lines; coins arc into the jar with ticks; client bubble and parcel on delivery; flop rain cloud. Synthesized WebAudio with mute default and toggle; reduced-motion alternatives.",
+    "accept": "Ship-review-cash feedback is visible from the stage and driven by real simulation/review state; sound is optional, muted until clicked, muteable; reduced motion removes non-essential motion; no external audio files or network.",
+    "area": "apps/game/src/renderers + apps/game/src/lib",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 112
+  },
+  {
+    "id": "HS-113",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Add a visible room growth prop that persists",
+    "depends": [
+      "HS-108"
+    ],
+    "work": "Add one purchasable/unlockable room prop (plant, string lights or cat) bought with simulated cash/unlock; it appears automatically in the room (no placement controls) and persists in the save. Add the purchase/unlock state migration.",
+    "accept": "Buying/unlocking debits once and the prop appears without manual placement; reload restores it; same seed/actions replay identical; no placement/drag controls; old saves migrate; ledger reconciles.",
+    "area": "packages/core/src + packages/persistence + apps/game/src",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 113
+  },
+  {
+    "id": "HS-114",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "UI",
+    "title": "Build the management drawer shell (Board, Decisions, Work, Settings)",
+    "depends": [
+      "HS-108",
+      "HS-017"
+    ],
+    "work": "Persistent submenu opens a drawer over the stage with our own panels: Board (pipeline), Decisions (queue of calls needing the player), Work (active jobs), Settings (display, reduced motion, sound, packs, backup/export, model status). Inbox/Voice come later. Panels read existing sim state and never advance time.",
+    "accept": "Drawer opens/closes with keyboard and over the stage; the four panels show real state and route actions through the reducer; the stage stays the default screen; accessibility settings (reduced motion/mute) persist; no raw JSON dumps.",
+    "area": "apps/game/src/lib",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 114
+  },
+  {
+    "id": "HS-115",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "QA",
+    "title": "Prove the stage is equivalent across renderers",
+    "depends": [
+      "HS-108",
+      "HS-111",
+      "HS-113"
+    ],
+    "work": "Add a cross-renderer test: replay the same save/actions through the Three.js stage, CSS room and text fallback; compare simulation snapshot, readout and fallback behaviour on WebGL loss.",
+    "accept": "Identical simulation snapshot and readout in all three renderers for the same save/actions; WebGL failure recovers to CSS/text without losing state; no renderer mutates the save or scene; runs offline with no provider calls.",
+    "area": "tests + apps/game/src/renderers",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 115
   }
 ]</script><script>
 const $=id=>document.getElementById(id),items=JSON.parse($('data').textContent),key='hs.board.v2.107',stages=['Foundation','First contract','Real product pipeline','Studio and market','Release','Expansions','Long-term systems'],states=['Backlog','Ready','In progress','Review','Blocked','Done']

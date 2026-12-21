@@ -6,6 +6,16 @@ Remaining work includes real DeepSeek calls with approved credits, runtime isola
 
 Next card is HS-012. Use the fields below for each entry.
 
+## Direction change — tycoon stage (2026-12-21, docs/board only)
+
+- Trigger: owner rejected the earlier whimsy pitch (player-controlled avatar, click-to-walk, Snap & Ship mini-game) as a genre misread and ordered tycoon-genre research before any implementation.
+- Decision: Q1 option A (rewrite the direction doc to the tycoon shape); Q2 option A (commit the docs and add the slice cards). Owner clarifications folded in: inspiration from a mockup of agents as employees in 3D buildings in a city with zoomable city/building/station views and a management submenu (board, decisions, inbox, voice, work, settings) — inspiration only, not copied; Game Dev Tycoon as an economy/management inspiration, not manual building/placing; employees are agent-persons and clients are AI personas (the bread and butter); the distinction is real playable/viewable/exportable results from the agents' work; 3D is core and its visuals are the gamified picture of what the AI is making.
+- Files: `docs/tycoon-genre-research.md` (new; 20 sources), `docs/whimsy-direction.md` (rewritten), `docs/HardlyDeveloping-Handoff-v2.md` §7 direction-update note, `docs/board.json` + `docs/HardlyDeveloping-Board-v2.html` (cards added and synced), `apps/game/astro.config.mjs` (Vite dev `fs.allow` pointed at repo root), `docs/progress.md`.
+- New phase cards (all Backlog, M1, P0): HS-108 tycoon stage renderer (Three.js toy room), HS-109 autonomous agent at the desk, HS-110 contextual in-world popups over the stage, HS-111 production allocation decision in the pure sim, HS-112 ship→review→cash feedback + synthesized sound, HS-113 visible room growth prop that persists, HS-114 management drawer shell (Board/Decisions/Work/Settings), HS-115 renderer-equivalence QA. Existing open cards HS-073/074/075 remain; HS-089's optional-3D framing is superseded by HS-108.
+- Commands/outcomes: `npm run sync:board` synced 115 cards into the HTML board; `npm run format:check` passes; `npm run check` (tsc --noEmit) exits 0.
+- No game code, simulation or saves changed in this step. Last green code baseline remains `a6b0129` (53 Node tests, build, demo, smoke). This direction approval was docs/board only; implementation awaits the owner picking the next card and approving the 3D slice scope.
+- Next eligible cards: pending owner direction — existing M1 open cards (HS-073, HS-010, HS-075, HS-074) or the new stage cards starting at HS-108.
+
 ## M1 vertical slice (HS-008–018) — playable and exportable
 
 - Files: `packages/core/src/studio.ts`; `packages/artifacts/src/{manifest,sha256,starter,export,preview,index}.ts`; `packages/persistence/src/{db,repositories}.ts` (Dexie v2 `studioSaves` + `StudioRepository`); `extensions/base/offers.ts`; rewritten `apps/game/src/lib/Studio.svelte`; new `tests/artifacts.test.ts`, `tests/studio.test.ts`; rewritten `tests/smoke.py`; updated `docs/persistence.md`, board statuses/synced HTML.
