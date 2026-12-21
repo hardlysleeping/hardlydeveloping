@@ -41,7 +41,7 @@
     "work": "Set Vitest, formatting, lint, typecheck and Playwright CI. mock AI with deterministic fixtures.",
     "accept": "Clean CI runs without external API keys. one browser smoke test passes.",
     "area": "tests + packages/qa",
-    "status": "Backlog",
+    "status": "Done",
     "starter": "Partial",
     "order": 3
   },

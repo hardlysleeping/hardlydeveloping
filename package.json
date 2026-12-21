@@ -13,6 +13,8 @@
     "demo": "node tools/demo.ts",
     "generate": "node tools/generate.ts",
     "check": "tsc --noEmit",
+    "format": "prettier --write \"apps/**/*.{ts,svelte}\" \"packages/**/*.ts\" \"extensions/**/*.ts\" \"tools/**/*.ts\" \"tests/**/*.ts\" \"package.json\"",
+    "format:check": "prettier --check \"apps/**/*.{ts,svelte}\" \"packages/**/*.ts\" \"extensions/**/*.ts\" \"tools/**/*.ts\" \"tests/**/*.ts\" \"package.json\"",
     "plan:team": "node tools/plan-team.ts",
     "sync:board": "node tools/sync-board.ts"
   },

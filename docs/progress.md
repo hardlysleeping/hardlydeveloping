@@ -4,7 +4,16 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
-Next card is HS-004. Use the fields below for each entry.
+Next card is HS-003. Use the fields below for each entry.
+
+## HS-004 · Configure unit tests and CI browser smoke — Done
+
+- Files: `.prettierrc.json`, `.prettierignore`, `.github/workflows/ci.yml`, `package.json` (`format`, `format:check`), `apps/game/src/lib/Studio.svelte` (formatted only).
+- Gate: CI runs `npm ci`, `format:check`, `tsc --noEmit`, `npm test`, `npm run build`, `npm run demo`, `npm run plan:team`, Playwright install, then `python tests/smoke.py` with no API keys. AI paths are mocked deterministically in `tests/core.test.ts` (DeepSeek happy path, rate-limit, blank and truncated failure cases, staged feature, abort).
+- Commands/outcomes: `npm run format:check` passes; `npm run check` exit 0; `npm test` 12/12 pass; browser smoke already passed in HS-001 (`Browser + four exports passed`).
+- Implementation call: kept Node 24's native `node:test` instead of adding Vitest, and Prettier + `tsc` instead of ESLint, so the starter stays one lockfile with minimal toolchain. Can add them later if the suite needs Vitest-only features.
+- Remaining limitation: hosted CI workflow has not run on GitHub (local repo has no remote yet); local reproduction of its steps is green.
+- Next card: HS-003.
 
 ## HS-002 · Record architecture, scope and licensing decisions — Done
 
