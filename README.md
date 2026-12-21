@@ -15,13 +15,21 @@ npm run demo
 npm run dev
 ```
 
-Open the local address printed by Astro. Pick a job, work until completion and download the ZIP. Extract it and serve it on a static host. The demo command writes three samples into output/. For example, run the following and open http://127.0.0.1:8090/
+Open the local address printed by Astro. Pick an offer, advance work days,
+review the first-party starter preview, approve that exact version, deliver it
+and download the portable ZIP. Studio progress persists in browser IndexedDB
+across reloads, while delivered artifacts stay in the global portfolio when you
+start a new save. Extract the ZIP and serve it on any static host. The legacy
+`demo` command still writes three sample exports into output/. For example,
+serve one and open http://127.0.0.1:8090/
 
 ```sh
 python3 -m http.server 8090 --bind 127.0.0.1 --directory output/base.cafe
 ```
 
-For the optional browser smoke test use a Python virtual environment with Playwright and its Chromium browser installed. Set CHROMIUM_PATH if using a separate compatible binary.
+For the browser smoke test (run `npm run build` first), use a Python virtual
+environment with Playwright and Chromium installed. Set CHROMIUM_PATH if using
+a separate compatible binary.
 
 ```sh
 python3 -m pip install playwright
@@ -29,7 +37,12 @@ python3 -m playwright install chromium
 python3 tests/smoke.py
 ```
 
-The offline demo includes four hand-authored commissions, a CSS room with two palettes, workday progression, single-payment delivery and working ZIP downloads. It is intentionally small. No persistence of game progress across reloads, no user-facing model integration, no secure execution worker or live AI ratings yet. Only the exported checklist app stores its own tasks. The checker covers TS modules, while the Astro build compiles the Svelte interface.
+The studio offers four hand-authored commissions, workday progression with
+explicit day/week controls and pauses, a single-settlement cash ledger, sandboxed starter
+review, immutable artifact versions, and independent static ZIP exports. The
+smoke test covers mobile and desktop layouts, export, and reload. There is no
+user-facing model integration or secure execution worker yet; exported starters
+only use their own local storage where relevant.
 
 ## Optional paid pilot
 

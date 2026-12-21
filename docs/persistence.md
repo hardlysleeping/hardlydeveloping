@@ -1,4 +1,4 @@
-# Local persistence (schema v1)
+# Local persistence (schema v2)
 
 `packages/persistence` wraps IndexedDB through Dexie and validates every write
 with the schema-v1 contract parsers before it reaches storage. Simulation stays
@@ -14,6 +14,7 @@ environment.
 | `versions` | `id`, `artifactId`, `parentVersionId` | Immutable artifact versions |
 | `ledger` | `id`, `&sourceKey`, `companyId`, `day` | Cash-moving ledger entries; `sourceKey` is unique |
 | `jobs` | `id`, `projectId`, `state`, `idempotencyKey` | Build job records |
+| `studioSaves` | `id` | Dexie v2: validated `SaveRecord` plus `revision`, monotonic `updatedAt`, `StudioState` and ordered studio `actions` log |
 
 ## Repositories
 
@@ -31,6 +32,14 @@ environment.
   IDs and duplicate `sourceKey` values are rejected inside the write
   transaction.
 - **`JobRepository`** — `putJob`, `getJob`, `listJobs`.
+- **`StudioRepository`** — `createSave`, `applyAction`, `attachArtifact`,
+  `getSave`, `listSaves`, `listArtifactVersions`. Each studio action commits its
+  `StudioState`, revision, replay log, clock and RNG state in one transaction;
+  `attachArtifact` atomically writes the global artifact/version and links the
+  exact version ID and digest to the game project. `listSaves` orders by
+  `updatedAt` so reload restores the most recently active save. Coexistence of
+  the old `GameRepository` and the new studio flow is intentional during the
+  MVP slice; the legacy demo still uses `GameRepository`.
 
 ## Validation and secrets
 
@@ -44,7 +53,9 @@ environment.
 
 ## Tests and limits
 
-`tests/persistence.test.ts` runs against `fake-indexeddb` in Node and covers
-reopen-after-reload, new-game portfolio retention, forced transaction rollback,
-and malformed/key-bearing records. Browser quota/backup and cross-tab writer
-locks are later cards (HS-048, HS-032); this layer assumes one writer at a time.
+`tests/persistence.test.ts` covers the legacy repositories against
+`fake-indexeddb` in Node; `tests/studio.test.ts` adds studio-action persistence,
+atomic artifact/version attachment rollback, delivery settlement, weekly rent
+dedupe across reload and reload of the latest save. Browser quota/backup and
+cross-tab writer locks are later cards (HS-048, HS-032); this layer assumes one
+writer at a time.

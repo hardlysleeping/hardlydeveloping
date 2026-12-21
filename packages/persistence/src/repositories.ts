@@ -24,7 +24,15 @@ import {
   type Idea,
   type State,
 } from "../../core/src/game.ts";
-import type { HardlyDatabase, StoredSave } from "./db.ts";
+import {
+  newStudio,
+  reduceStudio,
+  studioSnapshot,
+  type StudioAction,
+  type StudioOffer,
+  type StudioState,
+} from "../../core/src/studio.ts";
+import type { HardlyDatabase, StoredSave, StoredStudioSave } from "./db.ts";
 
 /** Raw API keys and secrets must never enter local saves or backups. */
 const SECRET_KEY_PATTERN =
@@ -69,7 +77,7 @@ function clone<T>(value: T): T {
   return structuredClone(value);
 }
 
-function toSaveRecord(row: StoredSave): SaveRecord {
+function toSaveRecord(row: SaveRecord): SaveRecord {
   return parseSave(
     {
       schemaVersion: row.schemaVersion,
@@ -320,6 +328,222 @@ export class JobRepository {
 
   async listJobs(): Promise<BuildJobRecord[]> {
     return clone(await this.db.jobs.orderBy("id").toArray());
+  }
+}
+
+export type CreateStudioSaveInput = {
+  id: string;
+  companyId?: string;
+  seed?: number;
+  activePacks?: ActivePack[];
+};
+
+export type StudioSnapshot = Readonly<{
+  save: SaveRecord;
+  studio: StudioState;
+  actions: StudioAction[];
+  revision: number;
+}>;
+
+function toStudioSnapshot(row: StoredStudioSave): StudioSnapshot {
+  studioSnapshot(row.studio);
+  if (
+    row.rngState !== row.studio.rngState ||
+    row.clock.day !== row.studio.day ||
+    row.clock.week !== row.studio.week ||
+    row.companyId !== row.studio.companyId
+  )
+    throw Error(`Studio save ${row.id} metadata does not match its state`);
+  const save = toSaveRecord(row);
+  return {
+    save,
+    studio: clone(row.studio),
+    actions: clone(row.actions),
+    revision: row.revision,
+  };
+}
+
+/**
+ * Persistent studio saves. Each action is validated and committed atomically
+ * with its replay log, clock and RNG state. Reload never advances time.
+ */
+export class StudioRepository {
+  private readonly db: HardlyDatabase;
+
+  constructor(db: HardlyDatabase) {
+    this.db = db;
+  }
+
+  async createSave(input: CreateStudioSaveInput): Promise<StudioSnapshot> {
+    if (typeof input !== "object" || input === null || Array.isArray(input))
+      fail("invalid_type", "createStudioSave", "expected object");
+    const obj = expectShape(
+      input as unknown as Record<string, unknown>,
+      "createStudioSave",
+      ["id"],
+      ["companyId", "seed", "activePacks"],
+    );
+    const saveId = obj.id;
+    if (typeof saveId !== "string")
+      fail("invalid_type", "createStudioSave.id", "expected string");
+    const seed = normalizeSeed(
+      Object.hasOwn(obj, "seed") && obj.seed !== undefined
+        ? (obj.seed as number)
+        : 42,
+    );
+    const companyId =
+      Object.hasOwn(obj, "companyId") && obj.companyId !== undefined
+        ? obj.companyId
+        : "cmp_northlight";
+    if (typeof companyId !== "string")
+      fail("invalid_type", "createStudioSave.companyId", "expected string");
+    const activePacks = (
+      Object.hasOwn(obj, "activePacks") && obj.activePacks !== undefined
+        ? obj.activePacks
+        : clone(DEFAULT_PACKS)
+    ) as ActivePack[];
+    const studio = newStudio(seed, companyId);
+    const record = parseSave(
+      {
+        schemaVersion: 1,
+        id: saveId,
+        seed,
+        rngState: studio.rngState,
+        clock: { day: studio.day, week: studio.week },
+        companyId,
+        activePacks,
+      },
+      "createStudioSave",
+    );
+    scanSecrets(record, "createStudioSave");
+    return this.db.transaction("rw", this.db.studioSaves, async () => {
+      if (await this.db.studioSaves.get(saveId))
+        throw Error(`Studio save ${saveId} already exists`);
+      const existing = await this.db.studioSaves.toArray();
+      const updatedAt =
+        existing.reduce((max, row) => Math.max(max, row.updatedAt ?? 0), 0) + 1;
+      const row: StoredStudioSave = {
+        ...record,
+        revision: 0,
+        updatedAt,
+        studio,
+        actions: [],
+      };
+      await this.db.studioSaves.add(clone(row));
+      return toStudioSnapshot(row);
+    });
+  }
+
+  async applyAction(
+    saveId: string,
+    action: StudioAction,
+    offers: readonly StudioOffer[],
+  ): Promise<StudioSnapshot> {
+    return this.db.transaction("rw", this.db.studioSaves, async () => {
+      const row = await this.db.studioSaves.get(saveId);
+      if (!row) throw Error(`Studio save ${saveId} not found`);
+      const current = toStudioSnapshot(row);
+      const result = reduceStudio(current.studio, action, offers);
+      if (!result.ok) throw Error(result.error.message);
+      return this.commitNext(row, result.state, clone(action));
+    });
+  }
+
+  /**
+   * Commit an immutable artifact version and link it to the waiting project in
+   * one IndexedDB transaction. Either all three records move or none do.
+   */
+  async attachArtifact(
+    saveId: string,
+    artifactInput: ArtifactRecord,
+    versionInput: ArtifactVersionRecord,
+    action: StudioAction,
+    offers: readonly StudioOffer[],
+  ): Promise<StudioSnapshot> {
+    const artifact = parseArtifact(artifactInput);
+    const version = parseArtifactVersion(versionInput);
+    scanSecrets(artifact, "artifact");
+    scanSecrets(version, "artifactVersion");
+    if (
+      action.type !== "attach_artifact" ||
+      action.artifactId !== artifact.id ||
+      action.versionId !== version.id ||
+      action.digest !== version.digest ||
+      version.artifactId !== artifact.id
+    )
+      fail(
+        "invalid_value",
+        "attachArtifact",
+        "action must pin the exact artifact version and digest being committed",
+      );
+    return this.db.transaction(
+      "rw",
+      [this.db.studioSaves, this.db.artifacts, this.db.versions],
+      async () => {
+        const row = await this.db.studioSaves.get(saveId);
+        if (!row) throw Error(`Studio save ${saveId} not found`);
+        const current = toStudioSnapshot(row);
+        const result = reduceStudio(current.studio, action, offers);
+        if (!result.ok) throw Error(result.error.message);
+        if (await this.db.artifacts.get(artifact.id))
+          throw Error(`Artifact ${artifact.id} already exists`);
+        if (await this.db.versions.get(version.id))
+          throw Error(`Version ${version.id} already exists`);
+        await this.db.artifacts.add(clone(artifact));
+        await this.db.versions.add(clone(version));
+        await this.db.artifacts.put(
+          clone({ ...artifact, latestVersionId: version.id }),
+        );
+        return this.commitNext(row, result.state, clone(action));
+      },
+    );
+  }
+
+  private async commitNext(
+    row: StoredStudioSave,
+    nextState: StudioState,
+    action: StudioAction,
+  ): Promise<StudioSnapshot> {
+    studioSnapshot(nextState);
+    const nextSave = parseSave(
+      {
+        schemaVersion: row.schemaVersion,
+        id: row.id,
+        seed: row.seed,
+        rngState: nextState.rngState,
+        clock: { day: nextState.day, week: nextState.week },
+        companyId: row.companyId,
+        activePacks: row.activePacks,
+      },
+      "save",
+    );
+    const nextRow: StoredStudioSave = {
+      ...nextSave,
+      revision: row.revision + 1,
+      updatedAt: (row.updatedAt ?? 0) + 1,
+      studio: clone(nextState),
+      actions: [...clone(row.actions), action],
+    };
+    await this.db.studioSaves.put(clone(nextRow));
+    return toStudioSnapshot(nextRow);
+  }
+
+  async getSave(saveId: string): Promise<StudioSnapshot | undefined> {
+    const row = await this.db.studioSaves.get(saveId);
+    return row ? toStudioSnapshot(row) : undefined;
+  }
+
+  async listSaves(): Promise<StudioSnapshot[]> {
+    const rows = await this.db.studioSaves.toArray();
+    rows.sort(
+      (a, b) =>
+        (a.updatedAt ?? 0) - (b.updatedAt ?? 0) || a.id.localeCompare(b.id),
+    );
+    return rows.map(toStudioSnapshot);
+  }
+
+  async listArtifactVersions(): Promise<ArtifactVersionRecord[]> {
+    return clone(await this.db.versions.orderBy("id").toArray());
   }
 }
 
