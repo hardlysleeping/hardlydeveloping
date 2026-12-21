@@ -4,7 +4,17 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
-Next card is HS-006. Use the fields below for each entry.
+Next card is HS-007. Use the fields below for each entry.
+
+## HS-006 · Create local game and global portfolio repositories — Done
+
+- Files: `packages/persistence/src/{db,repositories,index}.ts`, `tests/persistence.test.ts`, `docs/persistence.md`, `docs/THIRD_PARTY_NOTICES.md`, `package.json`/`package-lock.json` (added `dexie@4.4.7`, dev `fake-indexeddb@6.2.9`).
+- Dexie schema v1 tables: `saves` (validated SaveRecord plus revision, replay state and action log), `artifacts`, `versions`, `ledger` (unique `sourceKey`) and `jobs`, with indexes for parent/owner/state lookups. Repositories: `GameRepository` (`createSave`, atomic `applyAction`, `getSave`, `listSaves`, `deleteSave`), `PortfolioRepository` (`addArtifact`, atomic `commitVersion` requiring the artifact and updating `latestVersionId`, reads/lists), `LedgerRepository` (`appendLedgerEntry` with duplicate ID/sourceKey rejection, `listLedger`), `JobRepository` (`putJob`, `getJob`, `listJobs`).
+- Contracts and safety: every write is parsed through the schema-v1 contract parsers (unknown fields, malformed IDs/clocks rejected with `ContractError` codes/paths); secret-like keys (`apiKey`, `secret`, `password`, tokens) are rejected anywhere in records including pack state; transaction writes use Dexie `rw` transactions so failures roll back. `applyAction` runs the core reducer inside the transaction, persisting state/revision/actions/rngState/clock together, and invalid actions throw without writing.
+- Acceptance proof (4 new tests, 39 total pass): close/reopen IndexedDB retains saved actions, reproduced state, calendar clock and portfolio version/artifact pointer, then continues from the reloaded save; creating a second save and deleting the first retains artifacts/versions; forced transaction rollback leaves artifacts/versions empty, failed `commitVersion` for a missing artifact writes no version, and duplicate version commit is refused; unknown fields/API keys on every repository are rejected with nothing stored and no `sk-live-secret` in any table; duplicate ledger `sourceKey` rejected.
+- Commands/outcomes: `npm run format:check` passes; `npm run check` exit 0; `npm test` 39/39 pass; `npm run build` exit 0. `tests/smoke.py` not rerun (no UI/export change).
+- Remaining limitation: NodeNext typing needs Dexie's named `Dexie` export (default import is not constructable under this tsconfig). Quota/cross-tab writer locks and versioned backup/import remain for HS-032/HS-048; HTML/UI wiring of repositories comes with later UI cards.
+- Next card: HS-007.
 
 ## HS-005 · Build deterministic action reducer and seeded RNG — Done
 

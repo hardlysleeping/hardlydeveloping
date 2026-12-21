@@ -12,8 +12,10 @@ every direct dependency and the study-only references from the handoff.
 | `@astrojs/svelte` | 9.1.7 | MIT | Svelte integration for Astro |
 | `svelte` | 5.63.0 | MIT | Interactive studio root |
 | `fflate` | 0.8.4 | MIT | Browser ZIP generation |
+| `dexie` | 4.4.7 | Apache-2.0 | IndexedDB repository layer |
 | `typescript` | 5.9.3 | Apache-2.0 | Type checking (dev) |
 | `@types/node` | 24.19.5 | MIT | Node type definitions (dev) |
+| `fake-indexeddb` | 6.2.9 | Apache-2.0 | In-memory IndexedDB for tests (dev) |
 | `prettier` | 3.10.3 | MIT | Formatting (dev) |
 | `prettier-plugin-svelte` | 4.2.0 | MIT | Svelte formatting (dev) |
 
