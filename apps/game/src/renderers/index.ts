@@ -6,3 +6,4 @@ export * from "./roomCss.ts";
 export * from "./domRoom.ts";
 export * from "./textFallback.ts";
 export * from "./stage.ts";
+export * from "./agentAnimation.ts";

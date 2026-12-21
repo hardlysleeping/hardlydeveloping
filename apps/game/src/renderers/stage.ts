@@ -3,6 +3,7 @@ import type { Renderer } from "./contracts.ts";
 import { createRoomRenderer } from "./domRoom.ts";
 import { readoutParts } from "./readout.ts";
 import type { AmbientTime, Scene } from "./scene.ts";
+import { createAgentStage, type AgentStage } from "./stageAgent.ts";
 import { createTextRenderer } from "./textFallback.ts";
 
 type ThreeModule = typeof import("three");
@@ -163,6 +164,7 @@ type RoomRig = {
   hemisphere: Three.HemisphereLight;
   keyLight: Three.DirectionalLight;
   clouds: Three.Object3D[];
+  agents: AgentStage;
 };
 
 type MaterialOptions = {
@@ -430,7 +432,120 @@ function buildRoom(three: ThreeModule): RoomRig {
     );
   }
 
-  return { scene, camera, hemisphere, keyLight, clouds };
+  // Station dressing for the agent's other stops (desk, door and window
+  // already exist): test bench, pinboard + wall phone, and break corner.
+  const testBench = group("testBench", -0.9, 0, -0.85);
+  box("test-bench-top", 0.84, 0.09, 0.48, 0x8a6a4d, 0, 0.72, 0, testBench);
+  for (const [sx, sz] of [
+    [-0.34, -0.18],
+    [0.34, -0.18],
+    [-0.34, 0.18],
+    [0.34, 0.18],
+  ]) {
+    box(
+      `test-bench-leg-${sx}-${sz}`,
+      0.08,
+      0.7,
+      0.08,
+      0x6f523c,
+      sx,
+      0.35,
+      sz,
+      testBench,
+    );
+  }
+  box("test-bench-kit", 0.38, 0.16, 0.26, 0x27343b, -0.14, 0.85, 0, testBench);
+  box(
+    "test-bench-lamp",
+    0.09,
+    0.09,
+    0.09,
+    0x83e6c2,
+    0.22,
+    0.82,
+    -0.1,
+    testBench,
+  );
+  box(
+    "test-bench-stamp",
+    0.16,
+    0.12,
+    0.16,
+    0xd9a05b,
+    0.22,
+    0.83,
+    0.1,
+    testBench,
+  );
+
+  const pinboard = group("pinboard", -0.15, 1.45, -1.95);
+  box("pinboard-board", 0.86, 0.6, 0.07, 0xc98a55, 0, 0, 0, pinboard);
+  box("pinboard-frame-top", 0.94, 0.06, 0.09, 0x7c5845, 0, 0.32, 0, pinboard);
+  box(
+    "pinboard-frame-bottom",
+    0.94,
+    0.06,
+    0.09,
+    0x7c5845,
+    0,
+    -0.32,
+    0,
+    pinboard,
+  );
+  const noteColors = [0xfff1a8, 0xf7b2a4, 0xb9e4d0, 0xbfd6f6];
+  for (let index = 0; index < 4; index += 1) {
+    box(
+      `pinboard-note-${index}`,
+      0.16,
+      0.16,
+      0.02,
+      noteColors[index],
+      -0.26 + (index % 2) * 0.26,
+      0.1 - Math.floor(index / 2) * 0.22,
+      0.05,
+      pinboard,
+    );
+    sphere(
+      `pinboard-pin-${index}`,
+      0.03,
+      0xe2574c,
+      -0.26 + (index % 2) * 0.26,
+      0.16 - Math.floor(index / 2) * 0.22,
+      0.07,
+      pinboard,
+    );
+  }
+
+  const phone = group("phone", 0.22, 1.12, -1.9);
+  box("phone-body", 0.24, 0.34, 0.12, 0x27343b, 0, 0, 0, phone);
+  box("phone-screen", 0.16, 0.16, 0.03, 0xcdebe4, 0, 0.04, 0.075, phone);
+  box("phone-handset", 0.28, 0.08, 0.1, 0x3d5566, 0, -0.16, 0.06, phone);
+  box("phone-cord", 0.03, 0.22, 0.03, 0x3d5566, 0.14, -0.24, 0.07, phone);
+
+  const beanbag = group("beanbag", -0.5, 0, 1.32);
+  const bag = new three.Mesh(
+    new three.SphereGeometry(0.38, 14, 10),
+    material(0x6b8f71),
+  );
+  bag.name = "beanbag-seat";
+  bag.position.set(0, 0.24, 0);
+  bag.scale.set(1, 0.55, 0.95);
+  beanbag.add(bag);
+  const bagBack = new three.Mesh(
+    new three.SphereGeometry(0.26, 12, 9),
+    material(0x5b7f63),
+  );
+  bagBack.name = "beanbag-back";
+  bagBack.position.set(0, 0.42, 0.26);
+  bagBack.scale.set(1, 0.7, 0.6);
+  beanbag.add(bagBack);
+  cylinder("rest-mug", 0.07, 0.08, 0.16, 0xf5ebd9, 0.42, 0.08, -0.1, beanbag);
+  box("rest-side-table", 0.34, 0.06, 0.34, 0xa36a47, 0.42, 0.02, -0.1, beanbag);
+
+  const agentLayer = group("agents");
+  const agents = createAgentStage(three, agentLayer);
+
+  return { scene, camera, hemisphere, keyLight, clouds, agents };
 }
 
 function disposeSceneObjects(scene: Three.Scene) {
@@ -541,6 +656,7 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
   let threeRef: ThreeModule | null = null;
   let rig: RoomRig | null = null;
   let rafId: number | null = null;
+  let clockSeconds = 0;
   let fallback: Renderer | null = null;
 
   function beginReady(): Promise<void> {
@@ -576,11 +692,13 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
       const delta =
         lastFrame === null ? 16 : Math.min(64, Math.max(0, time - lastFrame));
       lastFrame = time;
+      clockSeconds += delta / 1000;
       if (rig) {
         rig.clouds.forEach((cloud, index) => {
           cloud.position.x += delta * 0.00022 * (1 + index * 0.12);
           if (cloud.position.x > 0.42) cloud.position.x = -0.42;
         });
+        if (lastScene) rig.agents.update(lastScene, clockSeconds, reduced);
       }
       try {
         if (gl && rig) gl.render(rig.scene, rig.camera);
@@ -644,6 +762,7 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     applyMood(scene);
     if (rig && gl) {
       rig.scene.userData.dayMood = scene.dayMood;
+      rig.agents.update(scene, clockSeconds, reduced);
       try {
         gl.render(rig.scene, rig.camera);
       } catch {
@@ -801,6 +920,7 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     container = target;
     mounted = true;
     lastScene = null;
+    clockSeconds = 0;
     reduced = options.reducedMotion ?? detectReducedMotion(foundDoc);
     generation += 1;
     const mine = generation;
