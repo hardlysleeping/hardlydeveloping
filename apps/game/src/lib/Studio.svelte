@@ -8,11 +8,28 @@
     initial,
   } from "../../../../packages/core/src/game.ts";
   import { starter, archive } from "../../../../packages/core/src/artifacts.ts";
+  import {
+    createRoomRenderer,
+    cssVarsText,
+    projectScene,
+  } from "../renderers/index.ts";
   const catalog = register(base, market);
+  const room = createRoomRenderer();
   let s = $state(initial()),
     theme = $state("mint"),
-    last = $state("");
+    last = $state(""),
+    roomEl = $state(null);
   const offers = ideas(catalog, s.seed);
+  const themeStyle = $derived(cssVarsText(theme));
+  $effect(() => {
+    if (!roomEl) return;
+    room.mount(roomEl);
+    return () => room.dispose();
+  });
+  $effect(() => {
+    if (!roomEl) return;
+    room.render(projectScene(s, catalog));
+  });
   function act(a) {
     s = step($state.snapshot(s), a, catalog);
   }
@@ -31,7 +48,7 @@
   }
 </script>
 
-<main class:night={theme === "night"}>
+<main data-theme={theme} style={themeStyle}>
   <div class="wrap">
     <header>
       <b>HardlyDeveloping</b><button
@@ -41,18 +58,11 @@
         {theme === "mint" ? "Night" : "Day"} theme
       </button>
     </header>
-    <section class="scene" aria-label="Bedroom studio">
-      <div class="window"><i></i><i></i><i></i></div>
-      <div class="plant">✳</div>
-      <div class="desk"></div>
-      <div class="monitor"></div>
-      <div class="person"></div>
-      <div class="stats">
-        <span>Day {s.day} · Bedroom</span><strong>
-          ${(s.cents / 100).toLocaleString("en-US")}
-        </strong>
-      </div>
-    </section>
+    <section
+      class="scene"
+      aria-label="Bedroom studio"
+      bind:this={roomEl}
+    ></section>
     <h1>First commissions</h1>
     <p>
       Choose a brief and spend workdays to deliver it. Each download is a
@@ -102,25 +112,11 @@
     box-sizing: border-box;
   }
   main {
-    --bg: #f7f6ef;
-    --fg: #143e37;
-    --muted: #486763;
-    --accent: #166452;
-    --sky: #c5e6d4;
-    --sun: #ffcc70;
     color: var(--fg);
     background: var(--bg);
     min-height: 100vh;
-    font: 16px/1.45 system-ui;
-    padding: 0 20px 52px;
-  }
-  .night {
-    --bg: #162234;
-    --fg: #fbf6e5;
-    --muted: #adc3d9;
-    --accent: #3a6460;
-    --sky: #53547c;
-    --sun: #fbeec8;
+    font: var(--font-body);
+    padding: 0 var(--space-page-x) var(--space-page-bottom);
   }
   .wrap {
     max-width: 850px;
@@ -130,12 +126,12 @@
   article {
     display: flex;
     justify-content: space-between;
-    gap: 16px;
+    gap: var(--space-gap);
     align-items: center;
     padding: 20px 0;
   }
   header b {
-    font-size: 20px;
+    font: var(--font-display);
     letter-spacing: -1px;
   }
   h1,
@@ -155,7 +151,7 @@
     max-width: 60ch;
   }
   article {
-    border-bottom: 1px solid #89989066;
+    border-bottom: 1px solid var(--line);
   }
   small {
     font-size: 12px;
@@ -166,12 +162,12 @@
   button {
     cursor: pointer;
     border: 0;
-    border-radius: 9px;
+    border-radius: var(--radius-control);
     padding: 12px 17px;
     white-space: nowrap;
     background: var(--accent);
-    color: white;
-    font: 600 14px system-ui;
+    color: var(--on-accent);
+    font: var(--font-button);
   }
   button:disabled {
     opacity: 0.38;
@@ -182,125 +178,10 @@
     border: 1px solid currentColor;
     color: inherit;
   }
-  .scene {
-    position: relative;
-    overflow: hidden;
-    height: 215px;
-    border-radius: 18px;
-    background: linear-gradient(var(--sky) 78%, #b77c52 78%);
-  }
-  .scene div {
-    position: absolute;
-  }
-  .window {
-    height: 106px;
-    width: 116px;
-    bottom: 76px;
-    right: 8%;
-    background: #96bfce;
-    border: 8px solid #fff5da;
-    box-shadow: 0 7px #6b797861;
-  }
-  .window:before {
-    content: "";
-    position: absolute;
-    width: 34px;
-    height: 34px;
-    border-radius: 50%;
-    background: var(--sun);
-    top: 8px;
-    left: 12px;
-  }
-  .window i {
-    position: absolute;
-    bottom: 0;
-    background: #638b93;
-    width: 32%;
-    height: 25%;
-  }
-  .window i:nth-child(2) {
-    height: 41%;
-    left: 32%;
-  }
-  .window i:nth-child(3) {
-    height: 58%;
-    left: 64%;
-  }
-  .desk {
-    bottom: 14px;
-    right: 12%;
-    width: 218px;
-    height: 70px;
-    border: 12px solid #754c37;
-    border-bottom: 0;
-  }
-  .monitor {
-    right: calc(12% + 88px);
-    bottom: 84px;
-    width: 92px;
-    height: 64px;
-    background: repeating-linear-gradient(0deg, #24404d 0 7px, #91ebcb 7px 9px);
-    border: 8px solid #23313b;
-    border-radius: 6px;
-  }
-  .person {
-    bottom: 6px;
-    right: calc(12% + 30px);
-    height: 80px;
-    width: 64px;
-    background: #ef855e;
-    border-radius: 28px 28px 8px 8px;
-    box-shadow: inset 0 -44px #345664;
-  }
-  .person:before {
-    content: "";
-    display: block;
-    position: absolute;
-    top: -42px;
-    left: 4px;
-    width: 54px;
-    height: 50px;
-    border-radius: 22px;
-    background: #d99366;
-    box-shadow: inset -12px 19px #442f36;
-  }
-  .plant {
-    bottom: 30px;
-    right: calc(12% + 216px);
-    color: #286d46;
-    font-size: 70px;
-  }
-  .stats {
-    top: 18px;
-    left: 18px;
-    color: #173434;
-    background: #faf7e6;
-    padding: 12px 18px;
-    border-radius: 12px;
-  }
-  .stats strong {
-    font-size: 29px;
-    display: block;
-  }
   @media (max-width: 600px) {
     article {
       align-items: start;
       flex-direction: column;
-    }
-    .scene {
-      height: 245px;
-    }
-    .stats {
-      font-size: 12px;
-      padding: 8px;
-      top: 9px;
-      left: 10px;
-    }
-    .stats strong {
-      font-size: 20px;
-    }
-    .plant {
-      display: none;
     }
   }
 </style>

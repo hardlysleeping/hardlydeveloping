@@ -18,12 +18,6 @@ export type State = {
   completed: string[];
   active: null | { id: string; left: number };
 };
-export type Scene = Readonly<{ room: string; people: number; work: string }>;
-export type Renderer = {
-  mount: (el: HTMLElement) => void;
-  render: (scene: Scene) => void;
-  dispose: () => void;
-};
 export function register(...packs: Pack[]) {
   const catalog = new Map<string, Idea>();
   const ids = new Set();

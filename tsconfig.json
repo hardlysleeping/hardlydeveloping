@@ -12,6 +12,7 @@
   "include": [
     "packages/**/*.ts",
     "extensions/**/*.ts",
+    "apps/game/src/**/*.ts",
     "tools/**/*.ts",
     "tests/**/*.ts",
     "apps/gateway/**/*.ts"

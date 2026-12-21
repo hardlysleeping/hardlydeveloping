@@ -4,7 +4,18 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
-Next card is HS-072. Use the fields below for each entry.
+Next card is HS-005. Use the fields below for each entry.
+
+## HS-072 · Separate visual state, themes and renderer lifecycle — Done
+
+- Files: `apps/game/src/renderers/{contracts,scene,readout,themes,roomCss,domRoom,textFallback,index}.ts`, `apps/game/src/lib/Studio.svelte`, `packages/core/src/game.ts` (removed unused Scene/Renderer stubs so presentation types live outside simulation), `tsconfig.json` (now type-checks `apps/game/src/**/*.ts`), `tests/renderers.test.ts`, `tests/smoke.py`, `docs/renderers.md`.
+- Scene projection: deeply frozen read-only `Scene` with room/property tier, anchors, visible staff, activity/activity label, active project, ambient time derived deterministically from the day number, cash cents, day and completed count; copies staff inputs so later mutations cannot affect the scene.
+- Tokens/themes: `mint` and `night` palettes as frozen independent design tokens (colors differ; fonts/spacing/radii shared), emitted as CSS custom properties; `applyTheme` sets variables on a host. No theme value exists in game state or saves.
+- Lifecycle: `mount`, `render`, `dispose` contract; CSS room markup and stylesheet moved out of Studio into the room renderer (it injects/removes its own style and seat nodes); semantic text fallback renderer shares the same canonical `readoutParts` formatter for day/room, cash and staff.
+- Acceptance proof (5 new renderer tests, 31 total pass): frozen scene projection and transitions; two palettes and text fallback show identical `Day 3 · Bedroom`, `$3,350`, `1 on floor · Avery Chen`; theme swap leaves game-state and save-fixture sha-256 checksums unchanged; renderer lifecycle mount/render/dispose and misuse errors verified with an in-test DOM stub.
+- Browser proof: `npm run build` exit 0; `npm run demo` exit 0; `tests/smoke.py` exit 0 — 375×812 viewport checks room stats `$2,500` / `Day 1 · Bedroom` / `1 on floor · Avery Chen`, one `.hd-person`, clicking Night theme flips `data-theme="night"` with identical stats text and no horizontal overflow, then all four exports complete with `$6,450`.
+- Remaining limitation: only the room renderer is wired in the UI; the text fallback exists as a tested renderer module (no user toggle yet). Room furniture colors remain fixed art; palette tokens drive sky/sun/floor/panel/surfaces/typography/spacing/radii. M0 complete.
+- Next card: HS-005.
 
 ## HS-071 · Freeze v1 pack contracts — Done
 

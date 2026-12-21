@@ -90,7 +90,7 @@
     "work": "Move CSS room to a renderer with mount, render and dispose. Define read-only Scene and independent design tokens.",
     "accept": "Two palettes and a text fallback show the same cash, day and staff. Theme swaps leave save checksum unchanged.",
     "area": "apps/game/src/renderers",
-    "status": "Backlog",
+    "status": "Done",
     "starter": "Partial",
     "order": 6
   },

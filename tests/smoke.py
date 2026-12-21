@@ -14,7 +14,15 @@ with tempfile.TemporaryDirectory() as temp:
         origin='http://127.0.0.1:'+str(server.server_port)
         page.goto(origin+'/')
         page.get_by_text('First commissions').wait_for()
+        stats = page.locator('.hd-stats')
+        before = stats.inner_text()
+        assert 'Day 1 · Bedroom' in before
+        assert '$2,500' in before
+        assert '1 on floor · Avery Chen' in before
+        assert page.locator('.hd-person').count() == 1
         page.get_by_text('Night theme').click()
+        assert page.locator('main').get_attribute('data-theme') == 'night'
+        assert stats.inner_text() == before
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         for name in ['Early Bird','Shift Notes','Beacon Tap','Bread Club']:
             row=page.locator('article').filter(has_text=name)
