@@ -6,6 +6,14 @@ Remaining work includes real DeepSeek calls with approved credits, runtime isola
 
 Next card is HS-012. Use the fields below for each entry.
 
+## HS-115 · Prove the stage is equivalent across renderers — Done
+
+- Files: `tests/cross-renderer.test.ts` (new, 2 tests), `docs/board.json` + synced board HTML.
+- Coverage: one deterministic studio action replay (accept cafe, buy the plant, set rush pace, two day ticks, attach starter review, approve, deliver) is executed twice and compared by sha-256 snapshot; the resulting frozen scene with the owned plant is mounted/rendered through the Three.js stage (fake WebGL), CSS room and text fallback together; all three DOM roots expose identical canonical readout (`day`, `cash`, `staff`, `allocation`) and matching `data-props`/activity/ambient readout where supported; state and scene checksums are unchanged across every render (`no renderer mutates save or scene`); only procedural primitives are mounted (no image/script/link/audio/video/iframe tags, no texture maps on stage meshes); WebGL context loss swaps the stage to the CSS room preserving readout/props and continues rendering a later `advance_week` scene into room/text with identical readout and no state loss.
+- Acceptance proof: `node --test tests/cross-renderer.test.ts` 2/2 pass; `npm run format:check` passes; `npm run check` exit 0; `npm test` 133/133 pass (no simulation/UI source changes; build/smoke unchanged from the previous green commit).
+- Remaining limitation: renderer equivalence is proven against the in-test DOM/WebGL stubs and deterministic state, not a pixel-diff or a real GPU/WebGL device; the test runs fully offline with no provider calls.
+- Next eligible cards: HS-116 (clickable monitor product viewer), HS-117 (A/B candidate pick), HS-074/HS-075.
+
 ## HS-110, HS-112, HS-113 · Stage-first popups, ship feedback with sound, and the persistent room plant — Done
 
 - Files: `apps/game/src/lib/{Studio.svelte,ManagementDrawer.svelte,drawer.ts,popups.ts,settings.ts,sound.ts}`, `apps/game/src/renderers/{scene,stage,domRoom,roomCss,feedback}.ts`, `packages/core/src/studio.ts`, `tests/{stage,renderers,drawer,ship-feedback,growth,stage-popups}.test.ts`, `tests/smoke.py`.

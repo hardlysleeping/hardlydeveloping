@@ -2023,7 +2023,7 @@
     "work": "Add a cross-renderer test: replay the same save/actions through the Three.js stage, CSS room and text fallback; compare simulation snapshot, readout and fallback behaviour on WebGL loss.",
     "accept": "Identical simulation snapshot and readout in all three renderers for the same save/actions; WebGL failure recovers to CSS/text without losing state; no renderer mutates the save or scene; runs offline with no provider calls.",
     "area": "tests + apps/game/src/renderers",
-    "status": "Backlog",
+    "status": "Done",
     "starter": "Planned",
     "order": 115
   },
