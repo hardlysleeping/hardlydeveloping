@@ -25,6 +25,8 @@ import {
   type State,
 } from "../../core/src/game.ts";
 import {
+  STUDIO_SCHEMA_VERSION,
+  migrateStudioState,
   newStudio,
   reduceStudio,
   studioSnapshot,
@@ -345,21 +347,29 @@ export type StudioSnapshot = Readonly<{
   revision: number;
 }>;
 
+function migratedStudioRow(row: StoredStudioSave): StoredStudioSave {
+  const version = (row.studio as { schemaVersion?: unknown }).schemaVersion;
+  if (version === STUDIO_SCHEMA_VERSION) return row;
+  return { ...row, studio: migrateStudioState(row.studio) };
+}
+
 function toStudioSnapshot(row: StoredStudioSave): StudioSnapshot {
-  studioSnapshot(row.studio);
+  const migrated = migratedStudioRow(row);
+  const studio = migrateStudioState(migrated.studio);
+  studioSnapshot(studio);
   if (
-    row.rngState !== row.studio.rngState ||
-    row.clock.day !== row.studio.day ||
-    row.clock.week !== row.studio.week ||
-    row.companyId !== row.studio.companyId
+    migrated.rngState !== studio.rngState ||
+    migrated.clock.day !== studio.day ||
+    migrated.clock.week !== studio.week ||
+    migrated.companyId !== studio.companyId
   )
-    throw Error(`Studio save ${row.id} metadata does not match its state`);
-  const save = toSaveRecord(row);
+    throw Error(`Studio save ${migrated.id} metadata does not match its state`);
+  const save = toSaveRecord(migrated);
   return {
     save,
-    studio: clone(row.studio),
-    actions: clone(row.actions),
-    revision: row.revision,
+    studio: clone(studio),
+    actions: clone(migrated.actions),
+    revision: migrated.revision,
   };
 }
 
@@ -529,17 +539,30 @@ export class StudioRepository {
   }
 
   async getSave(saveId: string): Promise<StudioSnapshot | undefined> {
-    const row = await this.db.studioSaves.get(saveId);
-    return row ? toStudioSnapshot(row) : undefined;
+    return this.db.transaction("rw", this.db.studioSaves, async () => {
+      const row = await this.db.studioSaves.get(saveId);
+      if (!row) return undefined;
+      const migrated = migratedStudioRow(row);
+      if (migrated !== row) await this.db.studioSaves.put(clone(migrated));
+      return toStudioSnapshot(migrated);
+    });
   }
 
   async listSaves(): Promise<StudioSnapshot[]> {
-    const rows = await this.db.studioSaves.toArray();
-    rows.sort(
-      (a, b) =>
-        (a.updatedAt ?? 0) - (b.updatedAt ?? 0) || a.id.localeCompare(b.id),
-    );
-    return rows.map(toStudioSnapshot);
+    return this.db.transaction("rw", this.db.studioSaves, async () => {
+      const rows = await this.db.studioSaves.toArray();
+      const migratedRows: StoredStudioSave[] = [];
+      for (const row of rows) {
+        const migrated = migratedStudioRow(row);
+        if (migrated !== row) await this.db.studioSaves.put(clone(migrated));
+        migratedRows.push(migrated);
+      }
+      migratedRows.sort(
+        (a, b) =>
+          (a.updatedAt ?? 0) - (b.updatedAt ?? 0) || a.id.localeCompare(b.id),
+      );
+      return migratedRows.map(toStudioSnapshot);
+    });
   }
 
   async listArtifactVersions(): Promise<ArtifactVersionRecord[]> {

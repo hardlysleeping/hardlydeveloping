@@ -8,7 +8,60 @@ export const WEEKLY_BEDROOM_COST_CENTS = 7500;
 /** Deposit taken at acceptance, in basis points (20%). */
 export const CONTRACT_DEPOSIT_BASIS_POINTS = 2000;
 export const OPENING_BALANCE_CENTS = 250000;
-export const STUDIO_SCHEMA_VERSION = 1 as const;
+export const STUDIO_SCHEMA_VERSION = 2 as const;
+
+/** Baseline quality in basis points (9000 = 90%) and allowed range. */
+export const DEFAULT_STUDIO_QUALITY_BPS = 9000;
+export const MAX_STUDIO_QUALITY_BPS = 10000;
+/** Per late day, the client withholds 5% of the fee from settlement. */
+export const LATE_DELIVERY_PENALTY_BPS_PER_DAY = 500;
+
+/**
+ * Production allocation profiles. Each one makes a real, integer-deterministic
+ * trade: daily work points versus work quality (contract settlement modifier)
+ * and projected deadline risk.
+ */
+export const PRODUCTION_ALLOCATIONS = [
+  {
+    id: "balanced",
+    label: "Balanced",
+    description:
+      "Steady pace: 10 work points a day, baseline quality and baseline pay.",
+    workPointsPerDay: 10,
+    qualityModifierBps: 0,
+  },
+  {
+    id: "rush",
+    label: "Rush",
+    description:
+      "Crunch at 20 work points a day to beat the deadline; quality drops and settlement pays 10% less.",
+    workPointsPerDay: 20,
+    qualityModifierBps: -1000,
+  },
+  {
+    id: "craft",
+    label: "Craft",
+    description:
+      "Polish at 6 work points a day for 100% quality and a 10% settlement bump; deadline risk rises.",
+    workPointsPerDay: 6,
+    qualityModifierBps: 1000,
+  },
+] as const;
+
+export type StudioAllocationId = (typeof PRODUCTION_ALLOCATIONS)[number]["id"];
+
+export type StudioAllocationProfile = Readonly<{
+  id: StudioAllocationId;
+  label: string;
+  description: string;
+  workPointsPerDay: number;
+  qualityModifierBps: number;
+  qualityBps: number;
+}>;
+
+export const DEFAULT_STUDIO_ALLOCATION: StudioAllocationId = "balanced";
+export const STUDIO_ALLOCATION_IDS: readonly StudioAllocationId[] =
+  PRODUCTION_ALLOCATIONS.map((profile) => profile.id);
 
 export type StudioSpeed = 1 | 4;
 export type StudioProjectStatus =
@@ -93,6 +146,10 @@ export type StudioProject = {
   work: { gross: number; credited: number; spent: number };
   workPoints: number;
   remainingWorkPoints: number;
+  /** Current production allocation chosen for this in-work project. */
+  allocation: StudioAllocationId;
+  /** Weighted quality of completed work in basis points (0..10000). */
+  qualityBps: number;
   requiredFeatures: StudioFeature[];
   optionalFeatures: StudioFeature[];
   promisedActionIds: string[];
@@ -133,6 +190,12 @@ export type StudioAction =
       type: "accept_contract";
       briefId: string;
       optionalFeatureIds?: string[];
+      allocation?: StudioAllocationId;
+    }
+  | {
+      type: "set_allocation";
+      projectId: string;
+      allocation: StudioAllocationId;
     }
   | { type: "set_paused"; paused: boolean }
   | { type: "set_speed"; speed: StudioSpeed }
@@ -160,6 +223,7 @@ export type StudioActionErrorCode =
   | "unknown_brief"
   | "active_project_exists"
   | "invalid_scope"
+  | "invalid_allocation"
   | "project_not_found"
   | "wrong_project_state"
   | "invalid_artifact"
@@ -176,6 +240,32 @@ export type StudioActionError = Readonly<{
 export type StudioReduceResult =
   | Readonly<{ ok: true; state: StudioState }>
   | Readonly<{ ok: false; state: StudioState; error: StudioActionError }>;
+
+/**
+ * Forecast for one allocation choice on a project, without mutating state.
+ * Positive `projectedSlackDays` means early, negative means late; risk is
+ * measured in basis points (0 = none, 10000 = certain late).
+ */
+export type StudioAllocationPreview = Readonly<{
+  projectId: string;
+  allocation: StudioAllocationId;
+  label: string;
+  description: string;
+  workPointsPerDay: number;
+  qualityModifierBps: number;
+  profileQualityBps: number;
+  remainingWorkPoints: number;
+  projectedFinishDay: number;
+  projectedSlackDays: number;
+  projectedLateDays: number;
+  deadlineRiskBps: number;
+  deadlineRiskLabel: "none" | "low" | "moderate" | "high";
+  projectedQualityBps: number;
+  qualityAdjustmentCents: number;
+  projectedLatePenaltyCents: number;
+  projectedSettlementCents: number;
+  isCurrent: boolean;
+}>;
 
 function reject(
   state: StudioState,
@@ -212,10 +302,40 @@ const COMPANY_PATTERN = /^cmp_[a-z0-9][a-z0-9_-]{0,76}$/;
 const PREFIXED_ID = /^[a-z]+_[a-z0-9][a-z0-9_-]{0,70}$/;
 const DIGEST_PATTERN = /^[a-f0-9]{64}$/;
 
-function stateProblem(state: unknown): string | null {
+export function isStudioAllocationId(
+  value: unknown,
+): value is StudioAllocationId {
+  return (
+    typeof value === "string" &&
+    PRODUCTION_ALLOCATIONS.some((profile) => profile.id === value)
+  );
+}
+
+/** Resolve one allocation profile, including its computed quality percentage. */
+export function allocationProfile(
+  id: StudioAllocationId,
+): StudioAllocationProfile {
+  const profile = PRODUCTION_ALLOCATIONS.find((item) => item.id === id);
+  if (!profile) throw Error(`Unknown studio allocation ${JSON.stringify(id)}`);
+  return Object.freeze({
+    ...profile,
+    qualityBps: DEFAULT_STUDIO_QUALITY_BPS + profile.qualityModifierBps,
+  });
+}
+
+export function allocationLabel(id: StudioAllocationId): string {
+  return allocationProfile(id).label;
+}
+
+/** All allocation profiles in display order, with computed quality values. */
+export function studioAllocationProfiles(): StudioAllocationProfile[] {
+  return PRODUCTION_ALLOCATIONS.map((profile) => allocationProfile(profile.id));
+}
+
+export function stateProblem(state: unknown): string | null {
   if (!isRecord(state)) return "state must be an object";
   if (state.schemaVersion !== STUDIO_SCHEMA_VERSION)
-    return "state.schemaVersion must be 1";
+    return "state.schemaVersion must be 2";
   if (
     typeof state.companyId !== "string" ||
     !COMPANY_PATTERN.test(state.companyId)
@@ -241,12 +361,22 @@ function stateProblem(state: unknown): string | null {
     return "state.lastWeeklyTickWeek must be positive";
   if (!Array.isArray(state.projects)) return "state.projects must be a list";
   if (!Array.isArray(state.ledger)) return "state.ledger must be a list";
-  if (!state.projects.every((p) => isRecord(p) && typeof p.id === "string"))
-    return "state.projects contain malformed projects";
+  for (const project of state.projects) {
+    if (!isRecord(project) || typeof project.id !== "string")
+      return "state.projects contain malformed projects";
+    if (!isStudioAllocationId(project.allocation))
+      return "state.projects allocation must be balanced, rush or craft";
+    if (
+      !isSafeInt(project.qualityBps, 0) ||
+      (project.qualityBps as number) > MAX_STUDIO_QUALITY_BPS
+    )
+      return "state.projects qualityBps must be an integer between 0 and 10000";
+  }
   if (
     !state.ledger.every(
       (e) =>
         isRecord(e) &&
+        e.schemaVersion === STUDIO_SCHEMA_VERSION &&
         typeof e.id === "string" &&
         typeof e.sourceKey === "string" &&
         Number.isSafeInteger(e.cents) &&
@@ -326,6 +456,161 @@ export function findProject(
   return state.projects.find((project) => project.id === projectId) ?? null;
 }
 
+/** Settlement modifier in integer cents from the project's quality basis points. */
+export function qualityAdjustmentCents(
+  feeCents: number,
+  qualityBps: number,
+): number {
+  return Math.floor(
+    (feeCents * (qualityBps - DEFAULT_STUDIO_QUALITY_BPS)) / 10000,
+  );
+}
+
+/** Deadline withholding in integer cents for each day past the deadline. */
+export function lateDeliveryPenaltyCents(
+  feeCents: number,
+  lateDays: number,
+): number {
+  if (lateDays <= 0) return 0;
+  return Math.floor(
+    (feeCents * LATE_DELIVERY_PENALTY_BPS_PER_DAY * lateDays) / 10000,
+  );
+}
+
+function deadlineRiskFromSlack(slackDays: number): {
+  bps: number;
+  label: StudioAllocationPreview["deadlineRiskLabel"];
+} {
+  if (slackDays >= 1) return { bps: 0, label: "none" };
+  if (slackDays === 0) return { bps: 2500, label: "low" };
+  const lateDays = -slackDays;
+  const bps = Math.min(10000, 2500 + lateDays * 2500);
+  return { bps, label: bps <= 5000 ? "moderate" : "high" };
+}
+
+/**
+ * Preview an allocation for a project without changing the state. Pass a
+ * candidate allocation to forecast a potential reallocation, or omit it to
+ * inspect the current choice. Throws on invalid state, project or allocation.
+ */
+export function allocationPreview(
+  state: StudioState,
+  projectId: string,
+  allocationId?: StudioAllocationId,
+): StudioAllocationPreview {
+  const problem = stateProblem(state);
+  if (problem) throw Error(problem);
+  const project = findProject(state, projectId);
+  if (!project) throw Error(`Project ${JSON.stringify(projectId)} not found`);
+  const candidateId = allocationId ?? project.allocation;
+  if (!isStudioAllocationId(candidateId))
+    throw Error(`Unknown studio allocation ${JSON.stringify(candidateId)}`);
+  const profile = allocationProfile(candidateId);
+  const remaining =
+    project.status === "developing" ? project.remainingWorkPoints : 0;
+  const daysToFinish =
+    remaining > 0 ? Math.ceil(remaining / profile.workPointsPerDay) : 0;
+  const projectedFinishDay = state.day + daysToFinish;
+  const projectedSlackDays = project.deadlineDay - projectedFinishDay;
+  const projectedLateDays = Math.max(0, -projectedSlackDays);
+  const risk = deadlineRiskFromSlack(projectedSlackDays);
+  const spent = project.work.spent;
+  const projectedQualityBps =
+    remaining > 0
+      ? spent <= 0
+        ? profile.qualityBps
+        : Math.floor(
+            (project.qualityBps * spent + profile.qualityBps * remaining) /
+              (spent + remaining),
+          )
+      : project.qualityBps;
+  const adjustment = qualityAdjustmentCents(
+    project.feeCents,
+    projectedQualityBps,
+  );
+  const penalty = lateDeliveryPenaltyCents(project.feeCents, projectedLateDays);
+  const projectedSettlementCents = Math.max(
+    0,
+    project.feeCents - project.depositCents + adjustment - penalty,
+  );
+  return Object.freeze({
+    projectId: project.id,
+    allocation: profile.id,
+    label: profile.label,
+    description: profile.description,
+    workPointsPerDay: profile.workPointsPerDay,
+    qualityModifierBps: profile.qualityModifierBps,
+    profileQualityBps: profile.qualityBps,
+    remainingWorkPoints: remaining,
+    projectedFinishDay,
+    projectedSlackDays,
+    projectedLateDays,
+    deadlineRiskBps: risk.bps,
+    deadlineRiskLabel: risk.label,
+    projectedQualityBps,
+    qualityAdjustmentCents: adjustment,
+    projectedLatePenaltyCents: penalty,
+    projectedSettlementCents,
+    isCurrent: project.allocation === candidateId,
+  });
+}
+
+/**
+ * Bring a stored studio state forward to the current schema. Version 1 saves
+ * predate production allocation, so every project gets the balanced default
+ * (10 work points/day, 90% quality) and ledger entries move to v2. Future or
+ * malformed versions fail loudly instead of being guessed or dropped.
+ */
+export function migrateStudioState(raw: unknown): StudioState {
+  if (!isRecord(raw)) throw Error("state must be an object");
+  if (raw.schemaVersion === STUDIO_SCHEMA_VERSION) {
+    const problem = stateProblem(raw);
+    if (problem) throw Error(problem);
+    return raw as unknown as StudioState;
+  }
+  if (raw.schemaVersion !== 1)
+    throw Error(
+      `unsupported studio state schemaVersion ${JSON.stringify(raw.schemaVersion)}`,
+    );
+  if (!Array.isArray(raw.projects))
+    throw Error("state.projects must be a list");
+  if (!Array.isArray(raw.ledger)) throw Error("state.ledger must be a list");
+  const projects = raw.projects.map((project, index) => {
+    if (!isRecord(project) || typeof project.id !== "string")
+      throw Error(`state.projects[${index}] is malformed`);
+    if (
+      Object.hasOwn(project, "allocation") ||
+      Object.hasOwn(project, "qualityBps")
+    )
+      throw Error(`state.projects[${index}] already has v2 allocation fields`);
+    return {
+      ...project,
+      allocation: DEFAULT_STUDIO_ALLOCATION,
+      qualityBps: DEFAULT_STUDIO_QUALITY_BPS,
+    };
+  });
+  const ledger = raw.ledger.map((entry, index) => {
+    if (
+      !isRecord(entry) ||
+      typeof entry.id !== "string" ||
+      typeof entry.sourceKey !== "string" ||
+      !Number.isSafeInteger(entry.cents) ||
+      entry.cents === 0
+    )
+      throw Error(`state.ledger[${index}] is malformed`);
+    return { ...entry, schemaVersion: STUDIO_SCHEMA_VERSION };
+  });
+  const migrated = {
+    ...raw,
+    schemaVersion: STUDIO_SCHEMA_VERSION,
+    projects,
+    ledger,
+  };
+  const problem = stateProblem(migrated);
+  if (problem) throw Error(problem);
+  return migrated as unknown as StudioState;
+}
+
 export function contractForProject(project: StudioProject) {
   return {
     schemaVersion: STUDIO_SCHEMA_VERSION,
@@ -382,15 +667,27 @@ function tickDays(state: StudioState, days: number): StudioState {
     const projects = next.projects.map((project) => {
       if (project.status !== "developing" || project.remainingWorkPoints <= 0)
         return project;
+      const profile = allocationProfile(project.allocation);
       const applied = Math.min(
-        FOUNDER_WORK_POINTS_PER_DAY,
+        profile.workPointsPerDay,
         project.remainingWorkPoints,
       );
       const remaining = project.remainingWorkPoints - applied;
+      const spentBefore = project.work.spent;
+      const spentAfter = spentBefore + applied;
+      const qualityBps =
+        spentBefore === 0
+          ? profile.qualityBps
+          : Math.floor(
+              (project.qualityBps * spentBefore +
+                profile.qualityBps * applied) /
+                spentAfter,
+            );
       return {
         ...project,
         remainingWorkPoints: remaining,
-        work: { ...project.work, spent: project.work.spent + applied },
+        qualityBps,
+        work: { ...project.work, spent: spentAfter },
         status: remaining === 0 ? ("review" as const) : project.status,
       };
     });
@@ -503,6 +800,53 @@ export function reduceStudio(
     return { ok: true, state: { ...state, speed: action.speed } };
   }
 
+  if (action.type === "set_allocation") {
+    if (!hasOnlyKeys(action, ["type", "projectId", "allocation"]))
+      return reject(
+        state,
+        "malformed_action",
+        "set_allocation takes projectId and allocation",
+      );
+    if (
+      !isNonEmptyString(action.projectId) ||
+      typeof action.allocation !== "string" ||
+      action.allocation.trim().length === 0
+    )
+      return reject(
+        state,
+        "malformed_action",
+        "set_allocation needs projectId and allocation",
+      );
+    const project = findProject(state, action.projectId);
+    if (!project)
+      return reject(state, "project_not_found", "Project not found");
+    if (project.status !== "developing")
+      return reject(
+        state,
+        "wrong_project_state",
+        "Allocation can only change while a project is developing",
+      );
+    if (!isStudioAllocationId(action.allocation))
+      return reject(
+        state,
+        "invalid_allocation",
+        `Unknown studio allocation ${JSON.stringify(action.allocation)}`,
+      );
+    if (project.allocation === action.allocation)
+      return reject(
+        state,
+        "invalid_allocation",
+        `Project is already allocated to ${action.allocation}`,
+      );
+    const profile = allocationProfile(action.allocation);
+    const next = updateProject(state, project.id, (item) => ({
+      ...item,
+      allocation: profile.id,
+      qualityBps: item.work.spent === 0 ? profile.qualityBps : item.qualityBps,
+    }));
+    return { ok: true, state: advanceRng(next) };
+  }
+
   if (action.type === "advance_day" || action.type === "advance_week") {
     if (!hasOnlyKeys(action, ["type"]))
       return reject(
@@ -522,6 +866,7 @@ export function reduceStudio(
         ...(Object.hasOwn(action, "optionalFeatureIds")
           ? ["optionalFeatureIds"]
           : []),
+        ...(Object.hasOwn(action, "allocation") ? ["allocation"] : []),
       ])
     )
       return reject(
@@ -547,6 +892,29 @@ export function reduceStudio(
         "invalid_scope",
         "Duplicate optional feature selected",
       );
+    let selectedAllocationId: StudioAllocationId = DEFAULT_STUDIO_ALLOCATION;
+    if (
+      Object.hasOwn(action, "allocation") &&
+      action.allocation !== undefined
+    ) {
+      if (
+        typeof action.allocation !== "string" ||
+        action.allocation.trim().length === 0
+      )
+        return reject(
+          state,
+          "malformed_action",
+          "allocation must be a studio allocation id",
+        );
+      if (!isStudioAllocationId(action.allocation))
+        return reject(
+          state,
+          "invalid_allocation",
+          `Unknown studio allocation ${JSON.stringify(action.allocation)}`,
+        );
+      selectedAllocationId = action.allocation;
+    }
+    const allocation = allocationProfile(selectedAllocationId);
     if (activeProject(state))
       return reject(
         state,
@@ -624,6 +992,8 @@ export function reduceStudio(
       work: { gross: workPoints, credited: 0, spent: 0 },
       workPoints,
       remainingWorkPoints: workPoints,
+      allocation: allocation.id,
+      qualityBps: allocation.qualityBps,
       requiredFeatures: structuredClone(offer.requiredFeatures),
       optionalFeatures: structuredClone(selectedOptional),
       promisedActionIds: [...offer.tests],
@@ -842,9 +1212,16 @@ export function reduceStudio(
         "Contract is already settled",
       );
     const settlementKey = `contract:${project.contractId}:settlement`;
-    const balance = project.feeCents - project.depositCents;
-    if (balance < 0)
+    const baseBalance = project.feeCents - project.depositCents;
+    if (baseBalance < 0)
       return reject(state, "invalid_state", "Deposit exceeds contract fee");
+    const lateDays = Math.max(0, state.day - project.deadlineDay);
+    const balance = Math.max(
+      0,
+      baseBalance +
+        qualityAdjustmentCents(project.feeCents, project.qualityBps) -
+        lateDeliveryPenaltyCents(project.feeCents, lateDays),
+    );
     const sourceKey = `company:${state.companyId}:contract:${project.contractId}:settlement`;
     const ledger = [...state.ledger];
     if (balance > 0)
