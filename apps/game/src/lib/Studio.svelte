@@ -3,6 +3,15 @@
   import { base } from "../../../../extensions/base/index.ts";
   import { market } from "../../../../extensions/weekend-market/index.ts";
   import { studioOffers } from "../../../../extensions/base/offers.ts";
+  import City from "./City.svelte";
+  import { STARTER_STAFF } from "../renderers/scene.ts";
+  import { properties } from "../../../../packages/core/src/city.ts";
+  import {
+    marketOffers,
+    season,
+    changeRequest,
+    team,
+  } from "../../../../packages/core/src/career.ts";
   import Campaign from "./Campaign.svelte";
   import { campaign } from "./campaign.ts";
   import {
@@ -72,8 +81,7 @@
     State as LegacyState,
   } from "../../../../packages/core/src/game.ts";
 
-  const offers: StudioOffer[] = studioOffers();
-  const offerById = new Map(offers.map((offer) => [offer.briefId, offer]));
+  const catalog = studioOffers();
   const availablePacks: readonly PackInput[] = [
     { id: base.id, version: base.version, stateVersion: 1 },
     { id: market.id, version: market.version, stateVersion: 1 },
@@ -87,6 +95,41 @@
 
   let saveId = $state("save_main");
   let studio = $state<StudioState | null>(null);
+  let cityOpen = $state(false);
+  const offers = $derived(marketOffers(studio ?? fallbackState, catalog));
+  const staff = $derived(team(studio ?? fallbackState));
+  const seasonInfo = $derived(season(studio ?? fallbackState));
+  const expenses = $derived(
+    7500 +
+      staff.payroll +
+      properties(studio ?? fallbackState).reduce((n, p) => n + p.weekly, 0),
+  );
+  function acceptedOffer(
+    p: StudioState["projects"][number],
+  ): StudioOffer | undefined {
+    const source =
+      catalog.find((o) => o.briefId === p.briefId) ??
+      catalog.find((o) => o.kind === p.kind);
+    return (
+      source && {
+        ...source,
+        briefId: p.briefId,
+        title: p.title,
+        client: p.clientName,
+        need: p.need,
+        audience: p.audience,
+        requiredFeatures: p.requiredFeatures,
+        optionalFeatures: p.optionalFeatures,
+        tests: p.requiredTestIds,
+      }
+    );
+  }
+  function publicBrief(id: string) {
+    if (id.startsWith("city.")) return id.split("-")[0];
+    if (id.startsWith("circuit."))
+      return catalog[Number(id.split("-")[2])]?.briefId;
+    return id;
+  }
   let revision = $state(0);
   let loadedVersion = $state.raw<ArtifactVersionRecord | null>(null);
   let viewer = $state<HTMLDialogElement>();
@@ -174,7 +217,7 @@
   const workPopup = $derived(
     studio && popup && popup.id === "work" ? buildWorkPopup(studio) : null,
   );
-  const run = $derived(campaign(studio ?? fallbackState, offers));
+  const run = $derived(campaign(studio ?? fallbackState, catalog));
   let results = $state<ReturnType<typeof Campaign>>();
   let direction = $state<"A" | "B">("A");
   let alternate = $state.raw<ArtifactVersionRecord | null>(null);
@@ -261,7 +304,7 @@
       if (viewerVersion) return buildPreviewDocument(viewerVersion.files);
       if (!viewing || !project || versionId || project.status === "cancelled")
         return "";
-      const offer = offerById.get(project.briefId);
+      const offer = acceptedOffer(project);
       if (!offer) return "";
       return buildPreviewDocument(
         productFiles(
@@ -302,7 +345,7 @@
         },
         body: JSON.stringify({
           id,
-          briefId: project.briefId,
+          briefId: publicBrief(project.briefId),
           direction: choice,
           approve: true,
         }),
@@ -455,7 +498,7 @@
       projectScene(
         sceneState(state),
         sceneCatalog(state),
-        undefined,
+        [...STARTER_STAFF, ...team(state).roster.filter((h) => h.level > 0)],
         sceneAllocation,
         sceneProps(state),
       ),
@@ -525,7 +568,7 @@
   // Play mode advances days on a timer only while visible and actively working.
   $effect(() => {
     const state = studio;
-    if (!state || state.paused || !activeDeveloping) return;
+    if (!state || cityOpen || state.paused || !activeDeveloping) return;
     const delay = state.speed === 4 ? 350 : 1200;
     const timer = setInterval(() => {
       if (!busy) void runAction({ type: "advance_day" });
@@ -651,6 +694,10 @@
 
   function handleWindowKeydown(event: KeyboardEvent) {
     if (viewer?.open || event.key !== "Escape") return;
+    if (cityOpen && !drawerOpen) {
+      cityOpen = false;
+      return;
+    }
     if (drawerOpen || !popup) return;
     event.preventDefault();
     closePopup();
@@ -688,11 +735,11 @@
       notice = "";
     }
     try {
-      const snapshot = await studioRepo.applyAction(saveId, action, offers);
+      const snapshot = await studioRepo.applyAction(saveId, action, catalog);
       const won =
         action.type === "deliver" &&
         !run.complete &&
-        campaign(snapshot.studio, offers).complete;
+        campaign(snapshot.studio, catalog).complete;
       if (
         action.type === "accept_contract" ||
         action.type === "cancel_contract"
@@ -748,7 +795,7 @@
     const target = project;
     if (!state || !repo || !target || busy || request) return;
     if (target.status !== "review" || target.artifactId) return;
-    const offer = offerById.get(target.briefId);
+    const offer = acceptedOffer(target);
     if (!offer) {
       error = "This brief comes from a pack that is not loaded.";
       return;
@@ -823,7 +870,7 @@
         artifact,
         version,
         action,
-        offers,
+        catalog,
         other,
       );
       studio = snapshot.studio;
@@ -912,6 +959,7 @@
         stateVersion: pack.stateVersion,
       }));
       resetChoice();
+      cityOpen = false;
       selectedOptional = {};
       moment = null;
       loadedVersion = null;
@@ -937,9 +985,20 @@
     <header class="topbar">
       <div>
         <b class="brand">HardlyDeveloping</b>
-        <span class="tag">Bedroom studio</span>
+        <span class="tag">{cityOpen ? "Port Juniper" : "Bedroom studio"}</span>
       </div>
       <div class="top-actions">
+        <button
+          disabled={!initialized || busy}
+          aria-pressed={cityOpen}
+          onclick={() => {
+            cityOpen = !cityOpen;
+            closePopup();
+            drawerOpen = false;
+          }}
+        >
+          {cityOpen ? "Back to studio" : "City"}
+        </button>
         <button
           class="ghost"
           type="button"
@@ -981,12 +1040,14 @@
         <div class="stat">
           <span>Day {studio.day} · Week {studio.week}</span>
           <strong>
-            {studio.paused ? "Paused" : `Playing ${studio.speed}×`}
+            {studio.paused || cityOpen ? "Paused" : `Playing ${studio.speed}×`}
           </strong>
           <small>
             {activeDeveloping
               ? `${sceneAllocation?.workPointsPerDay} pts/day`
-              : "Rent $75/week"}
+              : expenses === 7500
+                ? "Rent $75/week"
+                : "Costs " + formatCash(expenses) + "/week"}
           </small>
         </div>
       </section>
@@ -998,7 +1059,21 @@
         <p class="notice" role="status">{notice}</p>
       {/if}
 
-      <div class="layout">
+      {#if cityOpen}
+        <City
+          {studio}
+          {catalog}
+          {session}
+          {busy}
+          unlocked={run.complete}
+          act={runAction}
+          leave={(id) => {
+            cityOpen = false;
+            if (id) openPopup({ id: "brief", briefId: id });
+          }}
+        />
+      {/if}
+      <div class="layout" class:concealed={cityOpen}>
         <div class="column">
           <section class="card scene-card" aria-label="Bedroom studio stage">
             <div class="stage-shell">
@@ -1249,6 +1324,31 @@
         </div>
 
         <div class="column">
+          {#if run.complete}
+            <section class="card growth" aria-label="Season">
+              <small>
+                {seasonInfo.rankName} · Season {seasonInfo.number} · {seasonInfo
+                  .jobs.length}/3 shipped
+              </small>
+              <h2>
+                {seasonInfo.objective.title} · +{formatCash(seasonInfo.bonus)}
+              </h2>
+              <p>
+                {seasonInfo.objective.detail}
+                {seasonInfo.progress}/{seasonInfo.objective.goal}
+              </p>
+              <progress
+                max={seasonInfo.objective.goal}
+                value={seasonInfo.progress}
+                aria-label="Season goal"
+              ></progress>
+              <button
+                onclick={(e) => openPopup({ id: "offers" }, e.currentTarget)}
+              >
+                Browse {offers.length} contracts
+              </button>
+            </section>
+          {/if}
           <Campaign
             bind:this={results}
             {run}
@@ -1258,6 +1358,45 @@
             onbrief={(id) =>
               openPopup({ id: "brief", briefId: id }, document.activeElement)}
           />
+          <details class="card growth">
+            <summary>
+              Team · {1 + staff.roster.filter((h) => h.level).length} staff · {formatCash(
+                staff.payroll,
+              )}/wk
+            </summary>
+            <p class="small">
+              Hire between jobs. Each level adds a permanent weekly wage.
+            </p>
+            {#each staff.roster as h (h.id)}
+              <div class="growth">
+                <strong>
+                  {h.name} · {h.role}
+                  {h.level ? "Lv " + h.level : ""}
+                </strong>
+                <span>{h.benefit} · +{formatCash(h.wage)}/wk</span>
+                <button
+                  disabled={busy ||
+                    !h.available ||
+                    cash < h.price ||
+                    !!activeProject(studio)}
+                  onclick={() =>
+                    runAction({
+                      type: "recruit",
+                      specialist: h.id,
+                      level: h.level + 1,
+                    })}
+                >
+                  {h.level >= h.max
+                    ? "Max level"
+                    : !h.available
+                      ? "Unlock at " + h.nextAt + " shipments"
+                      : (h.level ? "Promote" : "Hire") +
+                        " · " +
+                        formatCash(h.price)}
+                </button>
+              </div>
+            {/each}
+          </details>
           <button class="ghost" onclick={openArchive}>
             Portfolio · All saved designs
           </button>
@@ -1425,7 +1564,9 @@
             disabled={busy || !!request}
             onclick={() => (direction = i === 0 ? "A" : "B")}
           >
-            {choice} · {directions[project.kind][i]}
+            {choice} · {(project.briefId.startsWith("city.puzzle-")
+              ? ["Number steps", "Quadratic steps"]
+              : directions[project.kind])[i]}
           </button>
         {/each}
         {#if !viewing}
@@ -1451,9 +1592,9 @@
           </summary>
           {#if session || design}
             {#if session}<p class="small">
-                Send the public brief, audience and direction {direction} for a tagline,
-                palette and feature choice. One paid request · up to 200 output tokens
-                · price unknown. Uses real API credits.
+                Send the public template brief, audience and direction {direction}
+                for a tagline, palette and feature choice. One paid request · up to
+                200 output tokens · price unknown. Uses real API credits.
               </p>
               {#if request}
                 <button onclick={() => request?.abort()}>Cancel request</button>
@@ -1588,15 +1729,18 @@
           <header class="popup-head">
             <div>
               <small>Studio phone · {stageModel.phone.sublabel}</small>
-              <h2 id="stage-popup-title">First commissions</h2>
+              <h2 id="stage-popup-title">
+                {run.complete ? "Contract market" : "First commissions"}
+              </h2>
             </div>
             <button class="ghost" type="button" onclick={closePopup}>
               Close
             </button>
           </header>
           <p class="muted small">
-            Local catalog briefs. Read one, choose its scope and pace, then
-            deliver it as a portable site.
+            {run.complete
+              ? "Demand changes weekly. Sign to lock a fee, then check the pinboard for paid extras."
+              : "Ship all four starter products to unlock city businesses and seasonal bonuses."}
           </p>
           <div class="popup-offers">
             {#each offerCards as card (card.briefId)}
@@ -1811,6 +1955,31 @@
           {#if workPopup.project}
             {@const current = workPopup.project}
             {#if current.status === "developing"}
+              {@const change = changeRequest(current)}
+              {#if change}
+                <section class="card growth">
+                  <strong>Client request · {change.feature.title}</strong>
+                  <p>{change.feature.requirement}</p>
+                  <span>
+                    +{change.feature.workPoints} pts · Finish day {studio.day +
+                      Math.ceil(
+                        (current.remainingWorkPoints +
+                          change.feature.workPoints) /
+                          (sceneAllocation?.workPointsPerDay ?? 10),
+                      )} · Due {current.deadlineDay}
+                  </span>
+                  <button
+                    disabled={busy}
+                    onclick={() =>
+                      runAction({
+                        type: "accept_change",
+                        projectId: current.id,
+                      })}
+                  >
+                    Add to scope · +{formatCash(change.fee)}
+                  </button>
+                </section>
+              {/if}
               <div
                 class="popup-time"
                 role="group"
@@ -2217,6 +2386,26 @@
   code {
     font-size: 11px;
     overflow-wrap: anywhere;
+  }
+  .layout.concealed {
+    display: none;
+  }
+  .growth {
+    display: grid;
+    gap: 8px;
+    font-size: 14px;
+  }
+  .growth summary {
+    cursor: pointer;
+    font-weight: 700;
+  }
+  .growth > div,
+  .growth > summary + p {
+    margin-top: 12px;
+  }
+  .growth progress {
+    width: 100%;
+    accent-color: var(--accent);
   }
   .topbar {
     display: flex;
@@ -3208,6 +3397,26 @@
     }
     .tag {
       display: none;
+    }
+    .layout.concealed {
+      display: none;
+    }
+    .growth {
+      display: grid;
+      gap: 8px;
+      font-size: 14px;
+    }
+    .growth summary {
+      cursor: pointer;
+      font-weight: 700;
+    }
+    .growth > div,
+    .growth > summary + p {
+      margin-top: 12px;
+    }
+    .growth progress {
+      width: 100%;
+      accent-color: var(--accent);
     }
     .topbar {
       gap: 6px;

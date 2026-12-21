@@ -1,6 +1,6 @@
 import {
   CONTRACT_DEPOSIT_BASIS_POINTS,
-  FOUNDER_WORK_POINTS_PER_DAY,
+  teamProfile,
   PRODUCTION_ALLOCATIONS,
   activeProject,
   allocationPreview,
@@ -72,8 +72,8 @@ function offerWorkPoints(offer: StudioOffer): number {
   );
 }
 
-function workDaysLabel(points: number): string {
-  return `${Math.ceil(points / FOUNDER_WORK_POINTS_PER_DAY)} work days`;
+function workDaysLabel(state: StudioState, points: number): string {
+  return `${Math.ceil(points / teamProfile(state, "balanced").workPointsPerDay)} work days`;
 }
 
 function feeParts(offer: StudioOffer): Readonly<{
@@ -128,7 +128,7 @@ export function buildOfferCards(
         kindLabel: kindLabel(offer.kind),
         feeLabel: formatCash(offer.feeCents),
         deadlineLabel: `${offer.days} target days`,
-        workDaysLabel: workDaysLabel(offerWorkPoints(offer)),
+        workDaysLabel: workDaysLabel(state, offerWorkPoints(offer)),
         optionalLabel:
           optionalCount > 0
             ? `${optionalCount} optional add-${optionalCount === 1 ? "on" : "ons"}`
@@ -277,7 +277,7 @@ export function buildBriefPopup(
     depositLabel,
     balanceLabel,
     feeDetailLabel: `Fee ${feeLabel} · deposit ${depositLabel} · balance ${balanceLabel}`,
-    workDaysLabel: workDaysLabel(totalPoints),
+    workDaysLabel: workDaysLabel(state, totalPoints),
     requiredFeatures: Object.freeze(
       offer.requiredFeatures.map((feature) => featureModel(feature)),
     ),

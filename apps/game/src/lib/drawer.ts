@@ -1,10 +1,9 @@
 import {
   CONTRACT_DEPOSIT_BASIS_POINTS,
-  FOUNDER_WORK_POINTS_PER_DAY,
   PRODUCTION_ALLOCATIONS,
   activeProject,
   allocationPreview,
-  allocationProfile,
+  teamProfile,
   cashCents,
   currentProject,
   roomPropViews,
@@ -249,7 +248,7 @@ export function buildBoardModel(
     client: offer.client,
     feeLabel: formatCash(offer.feeCents),
     daysLabel: `${offer.days} target days`,
-    workDaysLabel: `${Math.ceil(offerWorkPoints(offer) / FOUNDER_WORK_POINTS_PER_DAY)} work days`,
+    workDaysLabel: `${Math.ceil(offerWorkPoints(offer) / teamProfile(state, "balanced").workPointsPerDay)} work days`,
   }));
   const projectCards: BoardProjectCard[] = state.projects.map((project) => {
     const stage = projectStage(project.status);
@@ -375,7 +374,7 @@ function deadlineLabel(state: StudioState, project: StudioProject): string {
 
 function buildWorkJob(state: StudioState, project: StudioProject): WorkJob {
   const remainingPoints = project.remainingWorkPoints;
-  const profile = allocationProfile(project.allocation);
+  const profile = teamProfile(state, project.allocation);
   const estimatedDays = Math.ceil(remainingPoints / profile.workPointsPerDay);
   const paceLabel =
     project.allocation === "balanced" ? "" : ` · ${profile.label} pace`;
@@ -418,7 +417,7 @@ function buildAllocationModel(
 ): WorkAllocationModel {
   const canReallocate = project.status === "developing";
   const currentPreview = allocationPreview(state, project.id);
-  const profile = allocationProfile(project.allocation);
+  const profile = teamProfile(state, project.allocation);
   const options: WorkAllocationOption[] = PRODUCTION_ALLOCATIONS.map(
     (candidate) => {
       const preview = allocationPreview(state, project.id, candidate.id);

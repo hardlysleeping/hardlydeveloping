@@ -1,3 +1,8 @@
+import {
+  parseBlueprint,
+  sectors,
+  puzzle,
+} from "../../../packages/core/src/city.ts";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -60,7 +65,9 @@ export function playServer(key = "", send: typeof fetch = fetch) {
       }
       return;
     }
-    if (path !== "/api/design" || req.method !== "POST") return reply(404, {});
+    const zoning = path === "/api/building";
+    if ((!zoning && path !== "/api/design") || req.method !== "POST")
+      return reply(404, {});
     if (
       !key ||
       req.headers.origin !== origin ||
@@ -77,14 +84,33 @@ export function playServer(key = "", send: typeof fetch = fetch) {
         chunks.push(chunk);
       }
       const data = JSON.parse(Buffer.concat(chunks).toString());
-      const offer = studioOffers().find((o) => o.briefId === data.briefId);
+      const catalog = studioOffers();
+      const sector = [...sectors, puzzle].find(
+        (s) => data.briefId === "city." + s.id,
+      );
+      const offer = sector
+        ? {
+            title: sector.product,
+            need: sector.need,
+            audience: sector.label + " customers",
+            kind: sector.kind,
+          }
+        : catalog.find((o) => o.briefId === data.briefId);
       if (
-        !offer ||
+        zoning &&
+        (typeof data.idea !== "string" ||
+          !/^[\p{L}\p{N} .,!?'-]{3,120}$/u.test(data.idea) ||
+          Object.keys(data).length !== 3)
+      )
+        return reply(400, {});
+      if (
+        (!zoning &&
+          (!offer ||
+            !["A", "B"].includes(data.direction) ||
+            Object.keys(data).length !== 4)) ||
         data.approve !== true ||
         typeof data.id !== "string" ||
-        !/^job_[a-f0-9-]{36}$/.test(data.id) ||
-        !["A", "B"].includes(data.direction) ||
-        Object.keys(data).length !== 4
+        !/^job_[a-f0-9-]{36}$/.test(data.id)
       )
         return reply(400, {});
       if (seen.has(data.id)) return reply(409, {});
@@ -114,23 +140,32 @@ export function playServer(key = "", send: typeof fetch = fetch) {
               max_tokens: 200,
               thinking: { type: "disabled" },
               response_format: { type: "json_object" },
-              messages: [
-                {
-                  role: "system",
-                  content:
-                    'Return only JSON {"headline":"...","feature":"...","palette":"..."}. Write a useful short product tagline in plain English, 3 to 72 letters, digits, spaces and simple punctuation. Choose one of the listed features and one palette from orchid, ocean, citrus. No code.',
-                },
-                {
-                  role: "user",
-                  content: JSON.stringify({
-                    title: offer.title,
-                    need: offer.need,
-                    audience: offer.audience,
-                    direction: data.direction,
-                    features: enhancements[offer.kind],
-                  }),
-                },
-              ],
+              messages: zoning
+                ? [
+                    {
+                      role: "system",
+                      content:
+                        "Design a specialist office from the idea. Return only JSON with name (2-22 English letters and spaces), sector (social, games, it, education, retail or health), roof (spire, garden or dome), color (berry, mint, gold or sky), floors (integer 2, 3 or 4). No price or code.",
+                    },
+                    { role: "user", content: data.idea },
+                  ]
+                : [
+                    {
+                      role: "system",
+                      content:
+                        'Return only JSON {"headline":"...","feature":"...","palette":"..."}. Write a useful short product tagline in plain English, 3 to 72 letters, digits, spaces and simple punctuation. Choose one of the listed features and one palette from orchid, ocean, citrus. No code.',
+                    },
+                    {
+                      role: "user",
+                      content: JSON.stringify({
+                        title: offer!.title,
+                        need: offer!.need,
+                        audience: offer!.audience,
+                        direction: data.direction,
+                        features: enhancements[offer!.kind],
+                      }),
+                    },
+                  ],
             }),
           },
         );
@@ -151,10 +186,9 @@ export function playServer(key = "", send: typeof fetch = fetch) {
         const result = JSON.parse(Buffer.concat(parts).toString());
         const choice = result.choices?.[0];
         if (choice?.finish_reason !== "stop") throw Error();
-        const design = parseDesign(
-          JSON.parse(choice.message.content),
-          offer.kind,
-        );
+        const design = zoning
+          ? parseBlueprint(JSON.parse(choice.message.content))
+          : parseDesign(JSON.parse(choice.message.content), offer!.kind);
         const tokens = result.usage?.total_tokens;
         reply(200, {
           id: data.id,

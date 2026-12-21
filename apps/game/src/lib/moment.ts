@@ -1,3 +1,4 @@
+import { changeRequest } from "../../../../packages/core/src/career.ts";
 import {
   activeProject,
   cashCents,
@@ -25,7 +26,16 @@ export function studioMoment(
   if (points > 0) parts.push(`+${points} work`);
   if (prior?.status === "developing" && project?.status === "review")
     parts.push("Ready for review");
+  if (prior?.work.spent === 0 && project && changeRequest(project))
+    parts.push("New request on pinboard");
   switch (action.type) {
+    case "acquire":
+    case "recruit":
+      parts.push(after.ledger.at(-1)!.memo);
+      break;
+    case "accept_change":
+      parts.push("Extra work approved");
+      break;
     case "accept_contract":
       parts.push("Deposit received");
       break;
@@ -56,6 +66,8 @@ export function studioMoment(
       break;
     case "deliver":
       parts.push("Delivered");
+      if (after.ledger.at(-1)?.type === "adjustment")
+        parts.push(after.ledger.at(-1)!.memo);
       break;
   }
   if (cash) parts.push((cash > 0 ? "+" : "") + formatCash(cash));

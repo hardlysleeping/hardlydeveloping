@@ -1,10 +1,14 @@
-# HardlyDeveloping • First Portfolio
+# HardlyDeveloping • Port Juniper
 
-Open docs/HardlyDeveloping-Handoff-v2.md for the full specification and docs/HardlyDeveloping-Board-v2.html in a browser for the 117-card delivery board. The board is standalone. Use Save JSON to preserve status and Export CSV to import into another tracker. To synchronize a board export back into this checkout, review the downloaded JSON and copy its statuses into docs/board.json by stable ID. Opening the HTML does not write to the repo.
+Open docs/HardlyDeveloping-Handoff-v2.md for the full specification and docs/HardlyDeveloping-Board-v2.html in a browser for the 120-card delivery board. The board is standalone. Use Save JSON to preserve status and Export CSV to import into another tracker. To synchronize a board export back into this checkout, review the downloaded JSON and copy its statuses into docs/board.json by stable ID. Opening the HTML does not write to the repo.
 
 ## Play the campaign
 
-Ship one product for each of four different clients. Choose a pace, advance days and try directions A and B on the monitor. Review locks the chosen product. Approve and deliver to receive the actual balance. Earn extra stars for reaching the combined fee target and averaging 90% quality. After the ending you can keep playing, download your portfolio or start a new run.
+Ship one product for each of four different clients. Choose a pace, advance days and try directions A and B on the monitor. Review locks the chosen product. Approve and deliver to receive the actual balance. Earn extra stars for reaching the combined fee target and averaging 90% quality. Your first portfolio unlocks Port Juniper. Keep playing to start a three-contract season with its own bonus target. Fresh offers arrive after each shipment. Paid changes add work without extending the deadline.
+
+Open **City** to compare weekly demand and upkeep. The index multiplies the base fee when you sign. Games studios offer both volatile arcade releases and steadier number puzzles. IT and health tend to command reliable fees. These are simulated markets. The estimated days depend on product features and your developer level. The Team panel also offers testing and production specialists. Hires and property purchases are permanent for that save. The companies share a treasury and one active production slot.
+
+Pick either vacant lot to create a specialist office. Preview the name, sector, floors, roof and finish for free. Each floor adds 10% of the comparable purchase price and 5% of base contract revenue. The optional AI architect sends your idea on approval and can propose only those five fields. The game computes the quote and waits for a separate construction click. No AI service is needed to build manually.
 
 With Node.js 24, run `npm ci`, `npm run build` and `npm run play`. Open http://127.0.0.1:4317. Run `python3 tools/pack-game.py` after building to make a standalone ZIP with a Node 24 launcher and no install step.
 
@@ -48,7 +52,7 @@ python3 tests/smoke.py
 The studio offers four hand-authored commissions, workday progression with
 explicit day/week controls and pauses, a single-settlement cash ledger, sandboxed starter
 review, immutable artifact versions, and independent static ZIP exports. The
-smoke test covers mobile and desktop layouts, export, and reload. Run `python3 tests/campaign.py` to play all four jobs with a mocked local gateway. No real credits are used.
+smoke test covers mobile and desktop layouts, export, and reload. Run `python3 tests/campaign.py` to play the opening jobs, construct an office, ship a social app and solve a puzzle with a mocked local gateway. No real credits are used.
 
 ## Separate command-line generation pilot
 

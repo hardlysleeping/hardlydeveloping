@@ -61,10 +61,10 @@
         {n <= run.stars ? "★" : "☆"}
       </span>{/each}
   </div>
-  <h2 id="finish-title">Your studio made it!</h2>
+  <h2 id="finish-title">First portfolio complete!</h2>
   <p>
-    All {run.count} clients have their products. Your first delivery for each brief
-    counts toward this score.
+    City businesses and seasonal contracts are open. Visit the city to buy a
+    company or build on a vacant lot.
   </p>
   <div class="score">
     <strong>{formatCash(run.earned)} earned</strong><strong>

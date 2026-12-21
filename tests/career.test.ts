@@ -1,0 +1,209 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { studioOffers } from "../extensions/base/offers.ts";
+import {
+  marketOffers,
+  team,
+  season,
+  changeRequest,
+} from "../packages/core/src/career.ts";
+import {
+  demand,
+  properties,
+  quote,
+  parseBlueprint,
+  sectors,
+  puzzle,
+  companyOffer,
+  type Blueprint,
+} from "../packages/core/src/city.ts";
+import {
+  studioStep,
+  newStudio,
+  activeProject,
+  cashCents,
+  reduceStudio,
+  replayStudio,
+  allocationPreview,
+  studioSnapshot,
+  type StudioAction,
+  type StudioOffer,
+} from "../packages/core/src/studio.ts";
+import {
+  checkStarterFiles,
+  starterForOffer,
+} from "../packages/artifacts/src/starter.ts";
+const catalog = studioOffers();
+const blueprint: Blueprint = {
+  name: "River Labs",
+  color: "mint",
+  sector: "games",
+  roof: "spire",
+  floors: 2,
+};
+function career() {
+  let state = newStudio(42);
+  const actions: StudioAction[] = [];
+  function act(a: StudioAction) {
+    state = studioStep(state, a, catalog);
+    actions.push(a);
+  }
+  function reject(a: StudioAction) {
+    const result = reduceStudio(state, a, catalog);
+    assert.equal(result.ok, false);
+    assert.equal(state, result.state);
+  }
+  function ship(offer: StudioOffer, amend = false, craft = false) {
+    act({
+      type: "accept_contract",
+      briefId: offer.briefId,
+      allocation: craft ? "craft" : "balanced",
+    });
+    const projectId = activeProject(state)!.id;
+    act({ type: "advance_day" });
+    if (amend) {
+      const p = activeProject(state)!;
+      const request = changeRequest(p)!;
+      assert.ok(request);
+      act({ type: "accept_change", projectId });
+      reject({ type: "accept_change", projectId });
+      assert.equal(activeProject(state)!.feeCents, p.feeCents + request.fee);
+      assert.equal(activeProject(state)!.deadlineDay, p.deadlineDay);
+    }
+    while (activeProject(state)?.status === "developing")
+      act({ type: "advance_day" });
+    const p = activeProject(state)!;
+    const files = starterForOffer({
+      ...offer,
+      requiredFeatures: p.requiredFeatures,
+      optionalFeatures: [],
+    });
+    const checks = checkStarterFiles(files, p.requiredTestIds);
+    assert.ok(
+      checks.every((c) => c.result === "pass"),
+      JSON.stringify(checks),
+    );
+    const versionId = "ver_job" + state.nextId;
+    act({
+      type: "attach_artifact",
+      artifactId: "art_job" + state.nextId,
+      versionId,
+      projectId,
+      digest: "a".repeat(64),
+      checks,
+    });
+    act({ type: "approve_review", projectId });
+    act({ type: "deliver", projectId, versionId });
+    reject({ type: "deliver", projectId, versionId });
+  }
+  return {
+    act,
+    ship,
+    reject,
+    actions,
+    get state() {
+      return state;
+    },
+    get offers() {
+      return marketOffers(state, catalog);
+    },
+  };
+}
+test("four short jobs open renewable seasons with scoped extras, score and exact replay", () => {
+  const c = career();
+  c.reject({ type: "acquire", building: "social" });
+  for (const o of catalog) c.ship(o);
+  assert.ok(c.offers.every((o) => o.briefId.startsWith("circuit.")));
+  for (let i = 0; i < 12; i++) {
+    const previous = c.offers;
+    c.ship(previous[i % 3], true, i >= 3 && i < 6);
+    assert.notEqual(c.offers[0].briefId, previous[0].briefId);
+  }
+  assert.equal(season(c.state).number, 5);
+  assert.ok(season(c.state).won >= 3);
+  assert.equal(
+    c.state.ledger.filter((e) => e.type === "adjustment").length,
+    season(c.state).won,
+  );
+  assert.equal(
+    studioSnapshot(replayStudio(42, c.actions, catalog)),
+    studioSnapshot(c.state),
+  );
+});
+test("building prices are local, unlock their sectors and survive replay with payroll", () => {
+  const c = career();
+  for (const o of catalog) c.ship(o);
+  const cash = cashCents(c.state);
+  const buy: StudioAction = { type: "acquire", building: "north", blueprint };
+  c.reject({ ...buy, blueprint: { ...blueprint, price: 1 } } as StudioAction);
+  c.reject({ type: "acquire", building: "missing" });
+  assert.throws(() => parseBlueprint({ ...blueprint, name: "<script>" }));
+  assert.throws(() => parseBlueprint({ ...blueprint, floors: 9 }));
+  c.act(buy);
+  c.reject(buy);
+  c.reject({ type: "acquire", building: "health" });
+  const cost = quote(blueprint);
+  assert.equal(cashCents(c.state), cash - cost.price);
+  assert.deepEqual(properties(c.state)[0].blueprint, blueprint);
+  const old = c.offers.find((o) => o.briefId.startsWith("city.games-"))!;
+  c.act({ type: "advance_week" });
+  assert.equal(cashCents(c.state), cash - cost.price - 7500 - cost.weekly);
+  c.reject({ type: "accept_contract", briefId: old.briefId });
+  c.ship(
+    c.offers.find((o) => o.briefId.startsWith("city.puzzle-"))!,
+    true,
+  );
+  const hire: StudioAction = { type: "recruit", specialist: "dev", level: 1 };
+  c.act(hire);
+  c.reject(hire);
+  assert.equal(team(c.state).work, 4);
+  const o = c.offers[0];
+  c.act({ type: "accept_contract", briefId: o.briefId });
+  const p = activeProject(c.state)!;
+  assert.equal(allocationPreview(c.state, p.id).workPointsPerDay, 14);
+  c.act({ type: "advance_day" });
+  assert.equal(activeProject(c.state)!.work.spent, 14);
+  c.act({ type: "advance_week" });
+  assert.equal(activeProject(c.state)!.feeCents, o.feeCents);
+  assert.equal(
+    c.state.ledger.filter((e) => e.type === "wage").at(-1)?.cents,
+    -team(c.state).payroll,
+  );
+  assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
+});
+test("evergreen demand stays strong, arcade swings, and scoped products differ in cost and time", () => {
+  const state = newStudio(42);
+  const values = (s: Parameters<typeof demand>[2]) =>
+    Array.from({ length: 12 }, (_, i) => demand(42, i + 1, s));
+  const games = values(sectors[1]);
+  assert.ok(Math.min(...games) < 60 && Math.max(...games) > 150);
+  assert.ok(Math.min(...values(puzzle)) > 100);
+  assert.ok(Math.min(...values(sectors[2])) > 110);
+  const jobs = [...sectors, puzzle].map((s) =>
+    companyOffer(state, catalog, s, 0, 0),
+  );
+  assert.ok(jobs[2].days > jobs[0].days && jobs[1].days > jobs.at(-1)!.days);
+  for (const job of jobs)
+    for (const direction of ["A", "B"] as const) {
+      const files = starterForOffer(job, direction);
+      assert.ok(
+        checkStarterFiles(files, job.tests).every((c) => c.result === "pass"),
+        job.title,
+      );
+    }
+});
+
+test("a running studio stops on a new request and rejects a forged property quote", () => {
+  const c = career();
+  for (const o of catalog) c.ship(o);
+  c.reject({ type: "acquire", building: "games", price: 0 } as StudioAction);
+  c.act({ type: "acquire", building: "social" });
+  c.reject({ type: "acquire", building: "social" });
+  c.act({ type: "accept_contract", briefId: c.offers[0].briefId });
+  c.act({ type: "set_paused", paused: false });
+  c.act({ type: "advance_day" });
+  assert.equal(c.state.paused, true);
+  c.act({ type: "set_paused", paused: false });
+  c.act({ type: "advance_day" });
+  assert.equal(c.state.paused, false);
+});

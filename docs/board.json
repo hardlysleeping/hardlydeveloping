@@ -2062,5 +2062,53 @@
     "status": "Done",
     "starter": "Planned",
     "order": 117
+  },
+  {
+    "id": "HS-118",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Grow the first portfolio into renewable seasons",
+    "depends": [
+      "HS-117"
+    ],
+    "work": "Rotate quotes, optional client requests and bonus objectives. Hire and promote a developer, tester and producer.",
+    "accept": "Replay four seasons. Staff change forecasts, production or deadlines. Weekly payroll and bonuses post once.",
+    "area": "packages/core + packages/artifacts + apps/game + apps/gateway",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 118
+  },
+  {
+    "id": "HS-119",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Open Port Juniper and its specialist companies",
+    "depends": [
+      "HS-118"
+    ],
+    "work": "Add six purchasable offices, simulated weekly demand and specialist products. Games studios can choose puzzle or arcade work.",
+    "accept": "Quotes reflect demand and scope. Acceptance freezes terms. Owned offices unlock testable products and pay upkeep.",
+    "area": "packages/core + packages/artifacts + apps/game + apps/gateway",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 119
+  },
+  {
+    "id": "HS-120",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Build specialist offices on vacant lots",
+    "depends": [
+      "HS-119"
+    ],
+    "work": "Preview two vacant lots with editable blueprints and optional approved AI design. Price construction locally from comparable businesses.",
+    "accept": "Reject invalid plans and price overrides. Reload a custom office, ship a product and preserve the portfolio.",
+    "area": "packages/core + packages/artifacts + apps/game + apps/gateway",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 120
   }
 ]

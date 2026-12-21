@@ -1,3 +1,23 @@
+import {
+  buildingKey,
+  properties,
+  sectors,
+  lots,
+  parseBlueprint,
+  quote,
+  ownership,
+  type Blueprint,
+} from "./city.ts";
+import {
+  changeRequest,
+  seasonal,
+  marketOpen,
+  marketOffers,
+  season,
+  seasonLength,
+  team,
+  type SpecialistId,
+} from "./career.ts";
 import { nextRng, normalizeSeed, UINT32_MAX } from "./rng.ts";
 import type { Category } from "./game.ts";
 
@@ -182,6 +202,7 @@ export type StudioLedgerEntry = {
   cents: number;
   sourceKey: string;
   memo: string;
+  blueprint?: Blueprint;
 };
 
 export type StudioProject = {
@@ -256,6 +277,9 @@ export type StudioAction =
       projectId: string;
       allocation: StudioAllocationId;
     }
+  | { type: "acquire"; building: string; blueprint?: Blueprint }
+  | { type: "recruit"; specialist: SpecialistId; level: number }
+  | { type: "accept_change"; projectId: string }
   | { type: "buy_room_prop"; propId: StudioRoomPropId }
   | { type: "set_paused"; paused: boolean }
   | { type: "set_speed"; speed: StudioSpeed }
@@ -386,6 +410,31 @@ export function allocationProfile(
   });
 }
 
+export function teamProfile(
+  state: StudioState,
+  id: StudioAllocationId,
+): StudioAllocationProfile {
+  const base = allocationProfile(id);
+  const staff = team(state);
+  if (!staff.quality && !staff.work) return base;
+  const qualityBps = Math.min(
+    MAX_STUDIO_QUALITY_BPS,
+    base.qualityBps + staff.quality,
+  );
+  return {
+    ...base,
+    qualityBps,
+    qualityModifierBps: qualityBps - DEFAULT_STUDIO_QUALITY_BPS,
+    workPointsPerDay: base.workPointsPerDay + staff.work,
+    description:
+      id === "rush"
+        ? "Push for speed with less polish."
+        : id === "craft"
+          ? "Spend more time refining the product."
+          : "Keep a steady production pace.",
+  };
+}
+
 export function allocationLabel(id: StudioAllocationId): string {
   return allocationProfile(id).label;
 }
@@ -484,6 +533,13 @@ export function stateProblem(state: unknown): string | null {
   const ids = new Set<string>();
   const keys = new Set<string>();
   for (const entry of state.ledger as StudioLedgerEntry[]) {
+    if (entry.blueprint !== undefined) {
+      try {
+        parseBlueprint(entry.blueprint);
+      } catch {
+        return "Invalid saved building design";
+      }
+    }
     if (ids.has(entry.id) || keys.has(entry.sourceKey))
       return "state.ledger contains duplicate IDs or source keys";
     ids.add(entry.id);
@@ -670,7 +726,7 @@ export function allocationPreview(
   const candidateId = allocationId ?? project.allocation;
   if (!isStudioAllocationId(candidateId))
     throw Error(`Unknown studio allocation ${JSON.stringify(candidateId)}`);
-  const profile = allocationProfile(candidateId);
+  const profile = teamProfile(state, candidateId);
   const remaining =
     project.status === "developing" ? project.remainingWorkPoints : 0;
   const daysToFinish =
@@ -841,7 +897,7 @@ function tickDays(state: StudioState, days: number): StudioState {
     const projects = next.projects.map((project) => {
       if (project.status !== "developing" || project.remainingWorkPoints <= 0)
         return project;
-      const profile = allocationProfile(project.allocation);
+      const profile = teamProfile(next, project.allocation);
       const applied = Math.min(
         profile.workPointsPerDay,
         project.remainingWorkPoints,
@@ -869,6 +925,30 @@ function tickDays(state: StudioState, days: number): StudioState {
     let lastWeeklyTickWeek = next.lastWeeklyTickWeek;
     if (nextWeek > lastWeeklyTickWeek) {
       for (let week = lastWeeklyTickWeek + 1; week <= nextWeek; week++) {
+        for (const prop of properties(next)) {
+          ledger.push(
+            makeLedgerEntry(
+              { ...next, day: nextDay, week },
+              "led_upkeep_" + prop.id + "_" + week,
+              "operating",
+              -prop.weekly,
+              "company:" + next.companyId + ":week:" + week + ":" + prop.id,
+              prop.name + " upkeep",
+            ),
+          );
+        }
+        const wages = team(next).payroll;
+        if (wages > 0)
+          ledger.push(
+            makeLedgerEntry(
+              { ...next, day: nextDay, week },
+              `led_payroll_${week}`,
+              "wage",
+              -wages,
+              `company:${next.companyId}:week:${week}:payroll`,
+              `Team payroll for week ${week}`,
+            ),
+          );
         const sourceKey = `company:${next.companyId}:week:${week}:rent`;
         if (!ledger.some((entry) => entry.sourceKey === sourceKey)) {
           ledger.push({
@@ -1012,7 +1092,7 @@ export function reduceStudio(
         "invalid_allocation",
         `Project is already allocated to ${action.allocation}`,
       );
-    const profile = allocationProfile(action.allocation);
+    const profile = teamProfile(state, action.allocation);
     const next = updateProject(state, project.id, (item) => ({
       ...item,
       allocation: profile.id,
@@ -1021,6 +1101,111 @@ export function reduceStudio(
     return { ok: true, state: advanceRng(next) };
   }
 
+  if (action.type === "acquire") {
+    const id = action.building;
+    const fixed = sectors.find((s) => s.id === id);
+    const lot = lots.some((l) => l === id);
+    if (
+      !hasOnlyKeys(
+        action,
+        lot ? ["type", "building", "blueprint"] : ["type", "building"],
+      ) ||
+      (!fixed && !lot)
+    )
+      return reject(state, "malformed_action", "Unknown property");
+    if (
+      !marketOpen(state, offers) ||
+      activeProject(state) ||
+      ownership(state, id)
+    )
+      return reject(
+        state,
+        "wrong_project_state",
+        "Finish the first portfolio and buy an available property between jobs",
+      );
+    let blueprint: Blueprint | undefined;
+    if (lot) {
+      try {
+        blueprint = parseBlueprint(action.blueprint);
+      } catch {
+        return reject(state, "malformed_action", "Invalid building plan");
+      }
+    }
+    const price = blueprint ? quote(blueprint).price : fixed!.price;
+    if (cashCents(state) < price)
+      return reject(
+        state,
+        "insufficient_cash",
+        "Not enough cash to acquire this property",
+      );
+    const entry = makeLedgerEntry(
+      state,
+      "led_building_" + id,
+      "operating",
+      -price,
+      buildingKey(state, id),
+      "Opened " + (blueprint?.name ?? fixed!.name),
+    );
+    if (blueprint) entry.blueprint = blueprint;
+    return { ok: true, state: { ...state, ledger: [...state.ledger, entry] } };
+  }
+  if (action.type === "recruit") {
+    if (!hasOnlyKeys(action, ["type", "specialist", "level"]))
+      return reject(state, "malformed_action", "Unexpected hire details");
+    const hire = team(state).roster.find((r) => r.id === action.specialist);
+    if (
+      !hire ||
+      !hire.available ||
+      hire.level + 1 !== action.level ||
+      activeProject(state)
+    )
+      return reject(
+        state,
+        "wrong_project_state",
+        "Choose an unlocked team upgrade between contracts",
+      );
+    if (cashCents(state) < hire.price)
+      return reject(
+        state,
+        "insufficient_cash",
+        "Not enough cash for this hire",
+      );
+    const entry = makeLedgerEntry(
+      state,
+      `led_team_${hire.id}_${action.level}`,
+      "operating",
+      -hire.price,
+      hire.sourceKey,
+      `${hire.level ? "Promoted" : "Hired"} ${hire.name}`,
+    );
+    return { ok: true, state: { ...state, ledger: [...state.ledger, entry] } };
+  }
+  if (action.type === "accept_change") {
+    const target = activeProject(state);
+    const change = target && changeRequest(target);
+    if (
+      !hasOnlyKeys(action, ["type", "projectId"]) ||
+      !target ||
+      target.id !== action.projectId ||
+      !change
+    )
+      return reject(state, "wrong_project_state", "No open client request");
+    const { feature, fee } = change;
+    return {
+      ok: true,
+      state: updateProject(state, target.id, (p) => ({
+        ...p,
+        briefRevision: p.briefRevision + 1,
+        requiredFeatures: [...p.requiredFeatures, feature],
+        requiredTestIds: [...p.requiredTestIds, feature.testId],
+        promisedActionIds: [...p.promisedActionIds, feature.testId],
+        feeCents: p.feeCents + fee,
+        workPoints: p.workPoints + feature.workPoints,
+        remainingWorkPoints: p.remainingWorkPoints + feature.workPoints,
+        work: { ...p.work, gross: p.work.gross + feature.workPoints },
+      })),
+    };
+  }
   if (action.type === "buy_room_prop") {
     if (!hasOnlyKeys(action, ["type", "propId"]))
       return reject(
@@ -1093,7 +1278,17 @@ export function reduceStudio(
         `${action.type} takes no fields`,
       );
     const days = action.type === "advance_day" ? 1 : 7;
-    return { ok: true, state: tickDays(state, days) };
+    const next = tickDays(state, days);
+    const job = activeProject(next);
+    const previous = activeProject(state);
+    if (
+      !state.paused &&
+      job &&
+      changeRequest(job) &&
+      previous?.work.spent === 0
+    )
+      return { ok: true, state: { ...next, paused: true } };
+    return { ok: true, state: next };
   }
 
   if (action.type === "accept_contract") {
@@ -1152,14 +1347,18 @@ export function reduceStudio(
         );
       selectedAllocationId = action.allocation;
     }
-    const allocation = allocationProfile(selectedAllocationId);
+    const allocation = teamProfile(state, selectedAllocationId);
     if (activeProject(state))
       return reject(
         state,
         "active_project_exists",
         "Finish or cancel the current project before accepting another contract",
       );
-    const offer = offers.find((item) => item.briefId === action.briefId);
+    // Replay resolves rotating briefs from the original catalog at the same checkpoint.
+    const pool = seasonal(action.briefId)
+      ? marketOffers(state, offers)
+      : offers;
+    const offer = pool.find((item) => item.briefId === action.briefId);
     if (!offer) return reject(state, "unknown_brief", "Unknown brief");
     const optionalFeatures: StudioFeature[] = [];
     for (const id of optionalIds) {
@@ -1483,6 +1682,24 @@ export function reduceStudio(
           }
         : item,
     );
+    if (seasonal(project.briefId)) {
+      const after = { ...state, projects: nextProjects, ledger };
+      const count = season(after).total;
+      if (count % seasonLength === 0) {
+        const result = season(after, true);
+        if (result.achieved)
+          ledger.push(
+            makeLedgerEntry(
+              state,
+              `led_season_${result.number}`,
+              "adjustment",
+              result.bonus,
+              `company:${state.companyId}:season:${result.number}`,
+              `Season ${result.number} · ${result.objective.title} bonus`,
+            ),
+          );
+      }
+    }
     return {
       ok: true,
       state: advanceRng({ ...state, projects: nextProjects, ledger }),

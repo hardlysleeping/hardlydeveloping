@@ -4,6 +4,16 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
+## HS-118 through HS-120 · Port Juniper
+
+The first four jobs now unlock rolling three-job seasons, bonuses, rank progression and new offers. A developer increases work per day, a tester improves quality and a producer adds time to future market jobs. Weekly payroll and building upkeep use integer cents. The first workday of a new market project pauses autoplay for a paid scope choice. Advancing a whole week can skip the request.
+
+City has six specialist offices and two construction lots. A 12-week simulated cycle sets fees, with steady health, IT and puzzle demand and larger swings for arcade and social products. Work estimates reflect feature scope. Approved DeepSeek designs are constrained to a name, sector, roof, color and floor count. Local code computes all prices and the player separately commits construction. Saved v3 snapshots retain the existing ledger shape with optional validated blueprint metadata. Earlier saves have no hires or purchases and need no backfill.
+
+Node 24 formatting, types, 143 tests, production build and both Chromium journeys passed. Replay covers four full seasons. Browser coverage includes a mock architect, custom construction, reload, channel selection, undo, a puzzle win, staffing and persistence of twelve versions after restart. All three changed Svelte files reported zero autofixer issues. The extracted ZIP and local launcher each opened with four briefs.
+
+Limits remain. One production slot and treasury serve all branches. Hiring and ownership are permanent per save. The fixed product families support multiple variants. The fees and time estimates need playtesting over longer runs. No real provider request, spending or public deployment occurred. A large Three.js bundle warning remains. Next work is independent team assignment and deeper sector projects, alongside the open gateway safety and recovery tickets.
+
 ## HS-117 · First Portfolio campaign and private DeepSeek design pilot
 
 - Players can switch between two working products on the monitor before review. The site gets price sorting, the app splits open and completed work, and the game adds a decoy. Review saves both versions in one transaction. Only the selected version enters replay, approval and settlement. The global portfolio can export either design after a new run.

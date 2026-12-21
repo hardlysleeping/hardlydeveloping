@@ -47,7 +47,8 @@ export type RoomProp = (typeof ROOM_PROPS)[number];
 
 export const AGENT_STATES = ["working", "waiting", "relaxing"] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
-export type AgentStation = "desk" | "hold" | "breakroom";
+export type AgentStation =
+  "desk" | "hold" | "breakroom" | "testBench" | "pinboard" | "door";
 
 export type AgentView = Readonly<{
   id: string;
@@ -237,7 +238,14 @@ export function projectScene(
         name: person.name,
         role: person.role,
         state: appearance.state,
-        station: appearance.station,
+        station:
+          person.id === "qa"
+            ? ("testBench" as const)
+            : person.id === "lead"
+              ? ("pinboard" as const)
+              : person.id === "dev"
+                ? ("door" as const)
+                : appearance.station,
       }),
     ),
   );

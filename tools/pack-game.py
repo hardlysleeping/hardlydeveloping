@@ -29,12 +29,13 @@ Keep the terminal open while playing. Press Ctrl+C to stop.
 
 Choose a client on the phone. Pick your pace and advance days on the pinboard.
 Try both designs on the monitor, review one, approve and deliver. Ship all four
-different briefs to finish. Your portfolio lives in this browser at this address.
+different briefs to unlock seasons, specialist businesses and two vacant lots.
+Use City for the demand forecast and Team to hire or promote staff. Your portfolio lives in this browser at this address.
 Download ZIPs before clearing browser data.
 
 Optional AI uses the server's DEEPSEEK_API_KEY environment variable.
 Set it before starting the server. Never paste your key into a project.
-The DeepSeek control at review requests one paid design only on approval.
+The product designer and city architect each need approval for a paid request.
 The price is unknown. Cancellation may still incur charges.
 This server is for private local use. Do not publish or forward its port.
 """)
