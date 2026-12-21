@@ -31,13 +31,56 @@ export type StaffInput = {
   present?: boolean;
 };
 
+export const ROOM_PROPS = [
+  "window",
+  "door",
+  "desk",
+  "monitor",
+  "chair",
+  "bed",
+  "rug",
+  "lamp",
+  "plant",
+  "cashJar",
+] as const;
+export type RoomProp = (typeof ROOM_PROPS)[number];
+
+export const AGENT_STATES = ["working", "waiting", "relaxing"] as const;
+export type AgentState = (typeof AGENT_STATES)[number];
+export type AgentStation = "desk" | "hold" | "breakroom";
+
+export type AgentView = Readonly<{
+  id: string;
+  name: string;
+  role: string;
+  state: AgentState;
+  station: AgentStation;
+}>;
+
+export type DeliveryView = Readonly<{
+  projectId: string;
+  title: string;
+  client: string;
+}>;
+
 export type SceneActivity = "choosing" | "working" | "ready" | "between";
+
+export function activityAppearance(activity: SceneActivity): Readonly<{
+  state: AgentState;
+  station: AgentStation;
+}> {
+  if (activity === "working")
+    return Object.freeze({ state: "working", station: "desk" });
+  if (activity === "ready")
+    return Object.freeze({ state: "waiting", station: "hold" });
+  return Object.freeze({ state: "relaxing", station: "breakroom" });
+}
 
 /**
  * Read-only projection a renderer receives. It contains no DOM, no renderer
  * handles, no save references and no theme: every renderer sees the same
- * immutable facts (property type, anchors, visible people, activity, ambient
- * time, day and cash).
+ * immutable facts (property type, anchors, visible people and agent states,
+ * props, latest delivery, activity, ambient time, day mood, day and cash).
  */
 export type Scene = Readonly<{
   room: string;
@@ -46,13 +89,17 @@ export type Scene = Readonly<{
   day: number;
   staff: readonly StaffView[];
   visibleStaff: readonly StaffView[];
+  agents: readonly AgentView[];
   anchors: readonly SceneAnchor[];
+  props: readonly RoomProp[];
   activity: SceneActivity;
   activityLabel: string;
   activeProjectId: string | null;
   activeDaysLeft: number | null;
   completedCount: number;
+  latestDelivery: DeliveryView | null;
   ambient: AmbientTime;
+  dayMood: AmbientTime;
 }>;
 
 export const STARTER_STAFF: readonly StaffInput[] = Object.freeze([
@@ -115,6 +162,28 @@ export function projectScene(
       activityLabel = `Ready to deliver ${title}`;
     }
   }
+  const appearance = activityAppearance(activity);
+  const agents = Object.freeze(
+    visible.map((person) =>
+      Object.freeze({
+        id: person.id,
+        name: person.name,
+        role: person.role,
+        state: appearance.state,
+        station: appearance.station,
+      }),
+    ),
+  );
+  const lastCompleted = state.completed.at(-1);
+  const deliveredIdea = lastCompleted ? catalog?.get(lastCompleted) : undefined;
+  const latestDelivery = lastCompleted
+    ? Object.freeze({
+        projectId: lastCompleted,
+        title: deliveredIdea?.title ?? lastCompleted,
+        client: deliveredIdea?.client ?? "",
+      })
+    : null;
+  const ambient = ambientForDay(state.day);
   return Object.freeze({
     room: "Bedroom",
     propertyTier: "bedroom",
@@ -122,12 +191,16 @@ export function projectScene(
     day: state.day,
     staff: people,
     visibleStaff: visible,
+    agents,
     anchors: Object.freeze([...SCENE_ANCHORS]),
+    props: Object.freeze([...ROOM_PROPS]),
     activity,
     activityLabel,
     activeProjectId,
     activeDaysLeft,
     completedCount: state.completed.length,
-    ambient: ambientForDay(state.day),
+    latestDelivery,
+    ambient,
+    dayMood: ambient,
   });
 }

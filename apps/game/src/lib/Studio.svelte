@@ -31,7 +31,7 @@
     PREVIEW_SANDBOX,
   } from "../../../../packages/artifacts/src/preview.ts";
   import {
-    createRoomRenderer,
+    createStageRenderer,
     cssVarsText,
     formatCash,
     projectScene,
@@ -44,7 +44,7 @@
 
   const offers: StudioOffer[] = studioOffers();
   const offerById = new Map(offers.map((offer) => [offer.briefId, offer]));
-  const room = createRoomRenderer();
+  const stage = createStageRenderer();
 
   let db: HardlyDatabase | null = null;
   let studioRepo: StudioRepository | null = null;
@@ -63,8 +63,8 @@
   let initialized = $state(false);
   let cancelArmed = $state(false);
   let theme = $state<"mint" | "night">("mint");
-  let roomEl = $state<HTMLElement | null>(null);
-  let roomMounted = $state(false);
+  let sceneEl = $state<HTMLElement | null>(null);
+  let sceneMounted = $state(false);
 
   const themeStyle = $derived(cssVarsText(theme));
   const project = $derived(studio ? currentProject(studio) : null);
@@ -135,19 +135,19 @@
   }
 
   $effect(() => {
-    if (!roomEl) return;
-    room.mount(roomEl);
-    roomMounted = true;
+    if (!sceneEl) return;
+    stage.mount(sceneEl);
+    sceneMounted = true;
     return () => {
-      roomMounted = false;
-      room.dispose();
+      sceneMounted = false;
+      stage.dispose();
     };
   });
 
   $effect(() => {
     const state = studio;
-    if (!roomMounted || !roomEl || !state) return;
-    room.render(projectScene(sceneState(state), sceneCatalog(state)));
+    if (!sceneMounted || !sceneEl || !state) return;
+    stage.render(projectScene(sceneState(state), sceneCatalog(state)));
   });
 
   // Load the committed artifact version matching the selected project.
@@ -564,7 +564,7 @@
             <div
               class="scene"
               aria-label="Bedroom studio"
-              bind:this={roomEl}
+              bind:this={sceneEl}
             ></div>
             <p class="muted">
               A small town studio. Take a contract, work its work points with

@@ -46,8 +46,11 @@ with tempfile.TemporaryDirectory() as temp:
         page.get_by_role("button", name="New save").click()
         page.get_by_text("Started a new studio save").wait_for()
         assert "$2,500" in page.get_by_test_id("cash").inner_text()
-        page.locator(".hd-person").wait_for()
-        assert page.locator(".hd-person").count() == 1
+        stage = page.locator('[data-renderer="stage"], [data-renderer="room"]')
+        stage.wait_for()
+        assert stage.count() == 1
+        assert "1 on floor" in page.locator('[data-scene="staff"]').inner_text()
+        assert page.locator('[data-scene="day"]').inner_text() == "Day 1 · Bedroom"
 
         # Contract + brief: accept the authored cafe brief.
         offer = page.locator("article.offer").filter(has_text="Early Bird")
