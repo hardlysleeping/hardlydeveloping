@@ -8,7 +8,7 @@ export const WEEKLY_BEDROOM_COST_CENTS = 7500;
 /** Deposit taken at acceptance, in basis points (20%). */
 export const CONTRACT_DEPOSIT_BASIS_POINTS = 2000;
 export const OPENING_BALANCE_CENTS = 250000;
-export const STUDIO_SCHEMA_VERSION = 2 as const;
+export const STUDIO_SCHEMA_VERSION = 3 as const;
 
 /** Baseline quality in basis points (9000 = 90%) and allowed range. */
 export const DEFAULT_STUDIO_QUALITY_BPS = 9000;
@@ -63,6 +63,58 @@ export const DEFAULT_STUDIO_ALLOCATION: StudioAllocationId = "balanced";
 export const STUDIO_ALLOCATION_IDS: readonly StudioAllocationId[] =
   PRODUCTION_ALLOCATIONS.map((profile) => profile.id);
 
+/**
+ * One purchasable room growth prop. Buying it updates the room state
+ * automatically; there is no placement step. Costs are integer cents.
+ */
+export const STUDIO_ROOM_PROPS = [
+  {
+    id: "plant",
+    label: "Potted plant",
+    description: "A leafy potted plant that softens the studio corner.",
+    costCents: 2500,
+  },
+] as const;
+
+export type StudioRoomPropId = (typeof STUDIO_ROOM_PROPS)[number]["id"];
+
+export type StudioRoomPropDefinition = Readonly<{
+  id: StudioRoomPropId;
+  label: string;
+  description: string;
+  costCents: number;
+}>;
+
+export const STUDIO_ROOM_PROP_IDS: readonly StudioRoomPropId[] =
+  STUDIO_ROOM_PROPS.map((prop) => prop.id);
+
+export type StudioRoomPropStatus = "owned" | "available" | "unaffordable";
+
+export type StudioRoomPropView = Readonly<{
+  id: StudioRoomPropId;
+  label: string;
+  description: string;
+  costCents: number;
+  owned: boolean;
+  affordable: boolean;
+  canBuy: boolean;
+  status: StudioRoomPropStatus;
+}>;
+
+export type StudioRoomPropPreview = Readonly<{
+  propId: StudioRoomPropId;
+  label: string;
+  description: string;
+  costCents: number;
+  cashBeforeCents: number;
+  projectedCashCents: number;
+  shortfallCents: number;
+  owned: boolean;
+  affordable: boolean;
+  canBuy: boolean;
+  status: StudioRoomPropStatus;
+}>;
+
 export type StudioSpeed = 1 | 4;
 export type StudioProjectStatus =
   "developing" | "review" | "accepted" | "delivered" | "cancelled";
@@ -106,22 +158,27 @@ export type StudioReview = {
   approvedDay: number | null;
 };
 
+export const STUDIO_LEDGER_TYPES = [
+  "deposit",
+  "settlement",
+  "wage",
+  "rent",
+  "product_sale",
+  "template_sale",
+  "operating",
+  "refund",
+  "adjustment",
+] as const;
+
+export type StudioLedgerType = (typeof STUDIO_LEDGER_TYPES)[number];
+
 export type StudioLedgerEntry = {
   schemaVersion: typeof STUDIO_SCHEMA_VERSION;
   id: string;
   companyId: string;
   day: number;
   week: number;
-  type:
-    | "deposit"
-    | "settlement"
-    | "wage"
-    | "rent"
-    | "product_sale"
-    | "template_sale"
-    | "operating"
-    | "refund"
-    | "adjustment";
+  type: StudioLedgerType;
   cents: number;
   sourceKey: string;
   memo: string;
@@ -183,6 +240,8 @@ export type StudioState = {
   lastWeeklyTickWeek: number;
   projects: StudioProject[];
   ledger: StudioLedgerEntry[];
+  /** Room growth props bought in this save, shown automatically in the room. */
+  ownedRoomProps: StudioRoomPropId[];
 };
 
 export type StudioAction =
@@ -197,6 +256,7 @@ export type StudioAction =
       projectId: string;
       allocation: StudioAllocationId;
     }
+  | { type: "buy_room_prop"; propId: StudioRoomPropId }
   | { type: "set_paused"; paused: boolean }
   | { type: "set_speed"; speed: StudioSpeed }
   | { type: "advance_day" }
@@ -224,6 +284,9 @@ export type StudioActionErrorCode =
   | "active_project_exists"
   | "invalid_scope"
   | "invalid_allocation"
+  | "unknown_room_prop"
+  | "already_owned"
+  | "insufficient_cash"
   | "project_not_found"
   | "wrong_project_state"
   | "invalid_artifact"
@@ -332,10 +395,31 @@ export function studioAllocationProfiles(): StudioAllocationProfile[] {
   return PRODUCTION_ALLOCATIONS.map((profile) => allocationProfile(profile.id));
 }
 
+export function isStudioRoomPropId(value: unknown): value is StudioRoomPropId {
+  return (
+    typeof value === "string" &&
+    STUDIO_ROOM_PROPS.some((prop) => prop.id === value)
+  );
+}
+
+/** Resolve one room prop definition; throws on an unknown prop ID. */
+export function roomPropDefinition(
+  id: StudioRoomPropId,
+): StudioRoomPropDefinition {
+  const prop = STUDIO_ROOM_PROPS.find((item) => item.id === id);
+  if (!prop) throw Error(`Unknown studio room prop ${JSON.stringify(id)}`);
+  return Object.freeze({
+    id: prop.id,
+    label: prop.label,
+    description: prop.description,
+    costCents: prop.costCents,
+  });
+}
+
 export function stateProblem(state: unknown): string | null {
   if (!isRecord(state)) return "state must be an object";
   if (state.schemaVersion !== STUDIO_SCHEMA_VERSION)
-    return "state.schemaVersion must be 2";
+    return `state.schemaVersion must be ${STUDIO_SCHEMA_VERSION}`;
   if (
     typeof state.companyId !== "string" ||
     !COMPANY_PATTERN.test(state.companyId)
@@ -359,6 +443,16 @@ export function stateProblem(state: unknown): string | null {
   if (!isSafeInt(state.nextId, 1)) return "state.nextId must be positive";
   if (!isSafeInt(state.lastWeeklyTickWeek, 1))
     return "state.lastWeeklyTickWeek must be positive";
+  if (!Array.isArray(state.ownedRoomProps))
+    return "state.ownedRoomProps must be a list";
+  const ownedProps = new Set<string>();
+  for (const propId of state.ownedRoomProps) {
+    if (!isStudioRoomPropId(propId))
+      return "state.ownedRoomProps must contain known room prop IDs";
+    if (ownedProps.has(propId))
+      return "state.ownedRoomProps contains duplicate props";
+    ownedProps.add(propId);
+  }
   if (!Array.isArray(state.projects)) return "state.projects must be a list";
   if (!Array.isArray(state.ledger)) return "state.ledger must be a list";
   for (const project of state.projects) {
@@ -372,6 +466,7 @@ export function stateProblem(state: unknown): string | null {
     )
       return "state.projects qualityBps must be an integer between 0 and 10000";
   }
+  const ledgerTypes = new Set<string>(STUDIO_LEDGER_TYPES);
   if (
     !state.ledger.every(
       (e) =>
@@ -379,6 +474,8 @@ export function stateProblem(state: unknown): string | null {
         e.schemaVersion === STUDIO_SCHEMA_VERSION &&
         typeof e.id === "string" &&
         typeof e.sourceKey === "string" &&
+        typeof e.type === "string" &&
+        ledgerTypes.has(e.type) &&
         Number.isSafeInteger(e.cents) &&
         e.cents !== 0,
     )
@@ -416,6 +513,7 @@ export function newStudio(
     lastWeeklyTickWeek: 1,
     projects: [],
     ledger: [],
+    ownedRoomProps: [],
   };
 }
 
@@ -424,6 +522,73 @@ export function cashCents(state: StudioState): number {
     state.openingCents +
     state.ledger.reduce((sum, entry) => sum + entry.cents, 0)
   );
+}
+
+/** Owned room growth prop IDs in purchase order. */
+export function ownedRoomPropIds(state: StudioState): StudioRoomPropId[] {
+  return [...state.ownedRoomProps];
+}
+
+export function roomPropOwned(
+  state: StudioState,
+  propId: StudioRoomPropId,
+): boolean {
+  return state.ownedRoomProps.includes(propId);
+}
+
+export function roomPropStatus(
+  state: StudioState,
+  propId: StudioRoomPropId,
+): StudioRoomPropStatus {
+  const definition = roomPropDefinition(propId);
+  if (roomPropOwned(state, propId)) return "owned";
+  return cashCents(state) >= definition.costCents
+    ? "available"
+    : "unaffordable";
+}
+
+export function roomPropView(
+  state: StudioState,
+  propId: StudioRoomPropId,
+): StudioRoomPropView {
+  const definition = roomPropDefinition(propId);
+  const owned = roomPropOwned(state, propId);
+  const affordable = cashCents(state) >= definition.costCents;
+  return Object.freeze({
+    ...definition,
+    owned,
+    affordable,
+    canBuy: !owned && affordable,
+    status: owned ? "owned" : affordable ? "available" : "unaffordable",
+  });
+}
+
+/** Every catalog prop with its ownership and affordability for this state. */
+export function roomPropViews(state: StudioState): StudioRoomPropView[] {
+  return STUDIO_ROOM_PROPS.map((prop) => roomPropView(state, prop.id));
+}
+
+export function roomPropPreview(
+  state: StudioState,
+  propId: StudioRoomPropId,
+): StudioRoomPropPreview {
+  const problem = stateProblem(state);
+  if (problem) throw Error(problem);
+  const view = roomPropView(state, propId);
+  const cashBeforeCents = cashCents(state);
+  return Object.freeze({
+    propId: view.id,
+    label: view.label,
+    description: view.description,
+    costCents: view.costCents,
+    cashBeforeCents,
+    projectedCashCents: Math.max(0, cashBeforeCents - view.costCents),
+    shortfallCents: Math.max(0, view.costCents - cashBeforeCents),
+    owned: view.owned,
+    affordable: view.affordable,
+    canBuy: view.canBuy,
+    status: view.status,
+  });
 }
 
 export function weeklyNetCents(state: StudioState): number {
@@ -558,8 +723,9 @@ export function allocationPreview(
 /**
  * Bring a stored studio state forward to the current schema. Version 1 saves
  * predate production allocation, so every project gets the balanced default
- * (10 work points/day, 90% quality) and ledger entries move to v2. Future or
- * malformed versions fail loudly instead of being guessed or dropped.
+ * (10 work points/day, 90% quality); version 2 saves keep their allocation.
+ * Both older versions predate room growth props, so they start with none.
+ * Future or malformed versions fail loudly instead of being guessed or dropped.
  */
 export function migrateStudioState(raw: unknown): StudioState {
   if (!isRecord(raw)) throw Error("state must be an object");
@@ -568,26 +734,33 @@ export function migrateStudioState(raw: unknown): StudioState {
     if (problem) throw Error(problem);
     return raw as unknown as StudioState;
   }
-  if (raw.schemaVersion !== 1)
+  if (raw.schemaVersion !== 1 && raw.schemaVersion !== 2)
     throw Error(
       `unsupported studio state schemaVersion ${JSON.stringify(raw.schemaVersion)}`,
     );
   if (!Array.isArray(raw.projects))
     throw Error("state.projects must be a list");
   if (!Array.isArray(raw.ledger)) throw Error("state.ledger must be a list");
+  if (Object.hasOwn(raw, "ownedRoomProps"))
+    throw Error("state already has v3 room fields");
   const projects = raw.projects.map((project, index) => {
     if (!isRecord(project) || typeof project.id !== "string")
       throw Error(`state.projects[${index}] is malformed`);
-    if (
-      Object.hasOwn(project, "allocation") ||
-      Object.hasOwn(project, "qualityBps")
-    )
-      throw Error(`state.projects[${index}] already has v2 allocation fields`);
-    return {
-      ...project,
-      allocation: DEFAULT_STUDIO_ALLOCATION,
-      qualityBps: DEFAULT_STUDIO_QUALITY_BPS,
-    };
+    if (raw.schemaVersion === 1) {
+      if (
+        Object.hasOwn(project, "allocation") ||
+        Object.hasOwn(project, "qualityBps")
+      )
+        throw Error(
+          `state.projects[${index}] already has v2 allocation fields`,
+        );
+      return {
+        ...project,
+        allocation: DEFAULT_STUDIO_ALLOCATION,
+        qualityBps: DEFAULT_STUDIO_QUALITY_BPS,
+      };
+    }
+    return project;
   });
   const ledger = raw.ledger.map((entry, index) => {
     if (
@@ -605,6 +778,7 @@ export function migrateStudioState(raw: unknown): StudioState {
     schemaVersion: STUDIO_SCHEMA_VERSION,
     projects,
     ledger,
+    ownedRoomProps: [],
   };
   const problem = stateProblem(migrated);
   if (problem) throw Error(problem);
@@ -845,6 +1019,70 @@ export function reduceStudio(
       qualityBps: item.work.spent === 0 ? profile.qualityBps : item.qualityBps,
     }));
     return { ok: true, state: advanceRng(next) };
+  }
+
+  if (action.type === "buy_room_prop") {
+    if (!hasOnlyKeys(action, ["type", "propId"]))
+      return reject(
+        state,
+        "malformed_action",
+        "buy_room_prop takes only propId",
+      );
+    if (!isNonEmptyString(action.propId))
+      return reject(state, "malformed_action", "propId is required");
+    if (!isStudioRoomPropId(action.propId))
+      return reject(
+        state,
+        "unknown_room_prop",
+        `Unknown studio room prop ${JSON.stringify(action.propId)}`,
+      );
+    const definition = roomPropDefinition(action.propId);
+    if (!isSafeInt(definition.costCents, 1))
+      return reject(
+        state,
+        "invalid_state",
+        "Room prop cost must be positive integer cents",
+      );
+    if (roomPropOwned(state, definition.id))
+      return reject(
+        state,
+        "already_owned",
+        `${definition.label} is already in the studio`,
+      );
+    const ledgerId = `led_roomprop-${definition.id}`;
+    const sourceKey = `company:${state.companyId}:room:${definition.id}:purchase`;
+    if (
+      state.ledger.some(
+        (entry) => entry.id === ledgerId || entry.sourceKey === sourceKey,
+      )
+    )
+      return reject(
+        state,
+        "already_owned",
+        `${definition.label} purchase is already posted`,
+      );
+    if (cashCents(state) < definition.costCents)
+      return reject(
+        state,
+        "insufficient_cash",
+        `Not enough cash for ${definition.label}`,
+      );
+    const ledgerEntry = makeLedgerEntry(
+      state,
+      ledgerId,
+      "operating",
+      -definition.costCents,
+      sourceKey,
+      `Bought ${definition.label} for the studio`,
+    );
+    return {
+      ok: true,
+      state: {
+        ...state,
+        ownedRoomProps: [...state.ownedRoomProps, definition.id],
+        ledger: [...state.ledger, ledgerEntry],
+      },
+    };
   }
 
   if (action.type === "advance_day" || action.type === "advance_week") {

@@ -538,7 +538,7 @@ test("allocation quality and deadline change delivery settlement and ledger reco
   );
 });
 
-test("old studio schema v1 saves migrate cleanly and malformed v2 states fail", () => {
+test("old studio schema v1 saves migrate cleanly and malformed states fail", () => {
   let current = step(newStudio(42), {
     type: "accept_contract",
     briefId: "base.cafe",
@@ -547,28 +547,30 @@ test("old studio schema v1 saves migrate cleanly and malformed v2 states fail", 
   const legacyProject = { ...current.projects[0] } as Record<string, unknown>;
   delete legacyProject.allocation;
   delete legacyProject.qualityBps;
+  const { ownedRoomProps: _roomProps, ...base } = current;
   const legacy = {
-    ...current,
+    ...base,
     schemaVersion: 1,
     projects: [legacyProject],
     ledger: current.ledger.map((entry) => ({ ...entry, schemaVersion: 1 })),
   };
 
   const migrated = migrateStudioState(legacy);
-  assert.equal(STUDIO_SCHEMA_VERSION, 2);
-  assert.equal(migrated.schemaVersion, 2);
+  assert.equal(STUDIO_SCHEMA_VERSION, 3);
+  assert.equal(migrated.schemaVersion, 3);
   assert.equal(migrated.day, 2);
   assert.equal(migrated.projects[0].allocation, "balanced");
   assert.equal(migrated.projects[0].qualityBps, 9000);
   assert.equal(migrated.projects[0].remainingWorkPoints, 10);
   assert.equal(migrated.ledger.length, 1);
-  assert.equal(migrated.ledger[0].schemaVersion, 2);
+  assert.equal(migrated.ledger[0].schemaVersion, 3);
+  assert.deepEqual(migrated.ownedRoomProps, []);
   assert.equal(legacy.projects[0].hasOwnProperty("allocation"), false);
   assert.equal(studioSnapshot(migrated), JSON.stringify(migrated));
   assert.deepEqual(migrateStudioState(migrated), migrated);
 
   assert.throws(
-    () => migrateStudioState({ ...legacy, schemaVersion: 3 }),
+    () => migrateStudioState({ ...legacy, schemaVersion: 4 }),
     /unsupported studio state schemaVersion/,
   );
   assert.throws(
@@ -635,10 +637,11 @@ test("studio repository migrates old saves on reload and keeps the allocation de
     >;
     delete legacyProject.allocation;
     delete legacyProject.qualityBps;
+    const { ownedRoomProps: _roomProps, ...legacyStudio } = row.studio;
     await db.studioSaves.put({
       ...row,
       studio: {
-        ...row.studio,
+        ...legacyStudio,
         schemaVersion: 1,
         projects: [legacyProject],
         ledger: row.studio.ledger.map((entry) => ({
@@ -655,11 +658,12 @@ test("studio repository migrates old saves on reload and keeps the allocation de
 
     const migrated = await repo.getSave("save_legacy");
     assert.ok(migrated);
-    assert.equal(migrated.studio.schemaVersion, 2);
+    assert.equal(migrated.studio.schemaVersion, 3);
     assert.equal(migrated.studio.day, 2);
     assert.equal(migrated.studio.projects[0].allocation, "balanced");
     assert.equal(migrated.studio.projects[0].qualityBps, 9000);
     assert.equal(migrated.studio.projects[0].remainingWorkPoints, 10);
+    assert.deepEqual(migrated.studio.ownedRoomProps, []);
     assert.equal(migrated.revision, 2);
     assert.equal(migrated.actions.length, 2);
 
@@ -667,7 +671,7 @@ test("studio repository migrates old saves on reload and keeps the allocation de
     assert.ok(persisted);
     assert.equal(
       (persisted.studio as { schemaVersion: number }).schemaVersion,
-      2,
+      3,
     );
     assert.equal(persisted.studio.projects[0].allocation, "balanced");
 
