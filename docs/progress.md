@@ -4,7 +4,18 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
-Next card is HS-071. Use the fields below for each entry.
+Next card is HS-072. Use the fields below for each entry.
+
+## HS-071 · Freeze v1 pack contracts — Done
+
+- Files: `packages/contracts/src/packs.ts`, `packages/contracts/src/index.ts`, `extensions/registry.ts`, `tests/packs.test.ts`, `docs/packs.md`.
+- Manifest contract: namespaced contribution IDs (`<pack>.<slug>`), API version 1, dependencies, `stateVersion`, typed contributions (`ideas`, `industries`, `tasks`, `art`, `personas`, `cities`, `buildings`, `research`, `tests`, `policies`, `panels`, `themes`), trusted hook names (`project-work`, `rent`, `hiring`, `demand`, `day-start`, `day-end`), priority and deterministic ordering (explicit dependencies, then priority, then pack ID ascending).
+- Local trusted defaults: `extensions/registry.ts` mirrors `base` + `weekend` manifests and adds optional `starter-art` art mappings; `loadDefaultPacks()` loads in fixed order `base`, `weekend`, `starter-art`. Hook handlers must be trusted local functions; downloads stay data-only.
+- Save compatibility: `checkActivePacks` verifies save pack IDs, exact versions and state schema versions with named errors; `checkPackState` rejects mismatches rather than silently loading.
+- Tests (8 new, 26 total, all passing via Node 24 `node:test`): fixed order and namespaced contributions; dependency/priority ordering; hook registration via shared handlers map and wrapped local hooks; named errors for duplicate IDs, cycles (self and multi-pack), missing dependencies, incompatible API/version/state version, unknown contribution/hook, duplicate contribution, malformed IDs/semver; active-save validation; optional art removal preserves play and deterministic replay (base-only and base+weekend runs verified, identical catalog and cash).
+- Commands/outcomes: `npm run format:check` passes; `npm run check` exit 0; `npm test` 26/26 pass.
+- Remaining limitation: no trusted rule hook implementation is active in gameplay yet (contract only); pack digests/backup-before-migration and the pack manager UI are later cards.
+- Next card: HS-072.
 
 ## HS-003 · Define versioned shared schemas, IDs and migrations — Done
 
