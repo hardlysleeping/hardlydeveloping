@@ -27,6 +27,8 @@ export type StageOptions = {
   webgl?: (three: ThreeModule, canvas: HTMLCanvasElement) => WebGLLike;
   /** First fallback choice; the text fallback is tried if it fails. */
   fallback?: () => Renderer;
+  /** Normalized position of the desk screen for the host's accessible control. */
+  onMonitorPosition?: (x: number, y: number) => void;
   reducedMotion?: boolean;
 };
 
@@ -287,7 +289,7 @@ function buildRoom(three: ThreeModule): RoomRig {
   const camera = new three.OrthographicCamera(-4.6, 4.6, 2.9, -2.9, 0.1, 60);
   camera.name = "camera";
   camera.position.set(5.8, 4.8, 6.9);
-  camera.lookAt(0, 0.65, 0);
+  camera.lookAt(0, 1.1, 0);
 
   const hemisphere = new three.HemisphereLight(0xfff3df, 0x6b4a3a, 0.75);
   hemisphere.name = "hemi-light";
@@ -296,7 +298,7 @@ function buildRoom(three: ThreeModule): RoomRig {
   keyLight.name = "key-light";
   keyLight.position.set(4, 7, 5);
   scene.add(keyLight);
-  const fillLight = new three.DirectionalLight(0xffd9c0, 0.3);
+  const fillLight = new three.DirectionalLight(0xfff5ed, 0.85);
   fillLight.name = "fill-light";
   fillLight.position.set(-4, 3, -3);
   scene.add(fillLight);
@@ -308,6 +310,37 @@ function buildRoom(three: ThreeModule): RoomRig {
   box("wall-side", 0.16, 2.6, 4.2, 0xe6cda8, -2.23, 1.3, 0);
   box("baseboard-back", 4.6, 0.16, 0.06, 0xd9be97, 0, 0.08, -1.92);
   box("baseboard-side", 0.06, 0.16, 4.2, 0xd9be97, -2.12, 0.08, 0);
+
+  // A framed gold check for each of the first four shipped commissions.
+  for (let i = 0; i < 4; i++) {
+    const frame = group(`shipped-${i}`, -2.11, 1.74, 1.48 - i * 0.83);
+    frame.visible = false;
+    box("award-frame", 0.07, 0.78, 0.66, 0x653f2b, 0, 0, 0, frame);
+    box("award-mat", 0.04, 0.67, 0.55, 0xffebb9, 0.05, 0, 0, frame);
+    box("award-face", 0.03, 0.55, 0.44, 0x176c60, 0.08, 0, 0, frame);
+    box(
+      "check-short",
+      0.05,
+      0.18,
+      0.068,
+      0xffcf45,
+      0.11,
+      -0.065,
+      0.097,
+      frame,
+    ).rotation.x = 0.76;
+    box(
+      "check-long",
+      0.05,
+      0.34,
+      0.068,
+      0xffcf45,
+      0.11,
+      0.01,
+      -0.055,
+      frame,
+    ).rotation.x = -0.56;
+  }
 
   // Window with sky, sun and drifting clouds.
   const windowGroup = group("window", 1.05, 1.55, -1.94);
@@ -735,6 +768,7 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     rafId = request(frame);
   }
 
+  let observer: ResizeObserver | undefined;
   function resizeStage() {
     if (!gl || !rig || !container) return;
     const width = Math.max(1, Number(container.clientWidth) || 640);
@@ -746,6 +780,14 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     rig.camera.top = halfHeight;
     rig.camera.bottom = -halfHeight;
     rig.camera.updateProjectionMatrix();
+    const screen = rig.scene.getObjectByName("monitor-screen");
+    if (options.onMonitorPosition && screen && threeRef) {
+      rig.camera.updateMatrixWorld();
+      const point = screen
+        .getWorldPosition(new threeRef.Vector3())
+        .project(rig.camera);
+      options.onMonitorPosition((1 + point.x) / 2, (1 - point.y) / 2);
+    }
     const ratio = doc?.defaultView?.devicePixelRatio;
     if (ratio && typeof gl.setPixelRatio === "function")
       gl.setPixelRatio(Math.min(Math.max(ratio, 1), 2));
@@ -801,6 +843,10 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     );
     applyMood(scene);
     if (rig && gl) {
+      for (let i = 0; i < 4; i++) {
+        const award = rig.scene.getObjectByName(`shipped-${i}`);
+        if (award) award.visible = i < scene.completedCount;
+      }
       const plant = rig.scene.getObjectByName("plant");
       if (plant) plant.visible = scene.props.includes("plant");
       rig.scene.userData.dayMood = scene.dayMood;
@@ -829,6 +875,8 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
   }
 
   function teardownStage() {
+    observer?.disconnect();
+    observer = undefined;
     stopLoop();
     if (canvas) canvas.removeEventListener("webglcontextlost", onContextLost);
     if (gl) {
@@ -935,6 +983,18 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
       stageCanvas.addEventListener("webglcontextlost", onContextLost);
 
       resizeStage();
+      if (typeof ResizeObserver !== "undefined") {
+        observer = new ResizeObserver(() => {
+          if (activeKind !== "stage") return;
+          try {
+            resizeStage();
+            if (lastScene && gl && rig) gl.render(rig.scene, rig.camera);
+          } catch {
+            fallbackFromStage();
+          }
+        });
+        observer.observe(container!);
+      }
       if (lastScene) renderStage(lastScene);
       startLoop();
     } catch {

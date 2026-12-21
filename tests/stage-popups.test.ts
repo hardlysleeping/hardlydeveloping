@@ -1,3 +1,4 @@
+import { studioMoment } from "../apps/game/src/lib/moment.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
@@ -627,4 +628,28 @@ test("stage popups are keyboard dialogs driven only by the existing reducer", as
   assert.match(drawerSource, /Model status/);
   assert.equal(drawerSource.includes("advance_day"), false);
   assert.equal(drawerSource.includes("advance_week"), false);
+});
+
+test("rush work, quoted balance and the actual receipt all reflect committed outcomes", () => {
+  const start = acceptedCafe("rush");
+  const day = { type: "advance_day" } as const;
+  const finished = step(start, day);
+  const work = studioMoment(start, finished, day);
+  assert.equal(work.points, 20);
+  assert.match(work.label, /Ready for review/);
+  const projectId = finished.projects[0].id;
+  const reviewed = step(finished, attachAction(projectId));
+  const approved = step(reviewed, { type: "approve_review", projectId });
+  const popup = buildWorkPopup(approved);
+  assert.equal(popup.balanceLabel, "$595");
+  assert.match(buildStageModel(approved, offers).guide.detail, /\$595/);
+  const action = popup.deliverAction!;
+  const delivered = step(approved, action);
+  assert.equal(studioMoment(approved, delivered, action).cash, 59500);
+  const later = step(delivered, { type: "advance_week" });
+  assert.equal(
+    studioMoment(delivered, later, { type: "advance_week" }).cash,
+    -7500,
+  );
+  assert.match(buildWorkPopup(later).deliveredSettledLabel!, /Settled \$765/);
 });

@@ -183,7 +183,21 @@ function projectStage(status: StudioProjectStatus): Readonly<{
   }
 }
 
-function projectDetail(project: StudioProject): string {
+export function deliveryBalance(
+  state: StudioState,
+  project: StudioProject,
+): number {
+  if (project.status !== "delivered")
+    return allocationPreview(state, project.id).projectedSettlementCents;
+  const key = `company:${state.companyId}:contract:${project.contractId}:settlement`;
+  return (
+    state.ledger.find(
+      (entry) => entry.type === "settlement" && entry.sourceKey === key,
+    )?.cents ?? 0
+  );
+}
+
+function projectDetail(state: StudioState, project: StudioProject): string {
   if (project.status === "developing") {
     return `${project.remainingWorkPoints} of ${project.workPoints} work points left · due day ${project.deadlineDay}.`;
   }
@@ -198,11 +212,11 @@ function projectDetail(project: StudioProject): string {
     return `${project.candidateVersionId} awaits approval; all required checks passed.`;
   }
   if (project.status === "accepted") {
-    const balance = project.feeCents - project.depositCents;
+    const balance = deliveryBalance(state, project);
     return `${project.approvedVersionId} approved; ready to deliver ${formatCash(balance)}.`;
   }
   if (project.status === "delivered") {
-    return `Settled ${formatCash(project.feeCents)} against ${project.contractId}.`;
+    return `Settled ${formatCash(project.depositCents + deliveryBalance(state, project))} against ${project.contractId}.`;
   }
   return `Contract cancelled; ${formatCash(project.depositCents)} deposit refunded.`;
 }
@@ -249,7 +263,7 @@ export function buildBoardModel(
       workLabel: `${project.work.spent} / ${project.workPoints} pts`,
       feeLabel: formatCash(project.feeCents),
       deadlineLabel: `Day ${project.deadlineDay}`,
-      detail: projectDetail(project),
+      detail: projectDetail(state, project),
     };
   });
   return {
@@ -610,7 +624,7 @@ export function buildDecisionQueue(
       });
     }
   } else if (active.status === "accepted" && active.approvedVersionId) {
-    const balanceCents = active.feeCents - active.depositCents;
+    const balanceCents = deliveryBalance(state, active);
     items.push({
       key: `deliver:${active.id}`,
       kind: "deliver",

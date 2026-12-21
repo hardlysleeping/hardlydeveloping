@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { studioOffers } from "../extensions/base/offers.ts";
 import {
   activeProject,
+  currentProject,
   cashCents,
   newStudio,
   reduceStudio,
@@ -290,7 +291,16 @@ test("review, approval and delivery pin the exact starter version and settle onc
 
   // A settled project frees the founder to accept the next contract.
   const next = step(state, { type: "accept_contract", briefId: "base.tasks" });
-  assert.equal(activeProject(next)?.briefId, "base.tasks");
+  assert.equal(currentProject(next)?.briefId, "base.tasks");
+  const latest = {
+    ...delivered,
+    id: "prj_second",
+    approvedVersionId: "ver_second",
+  };
+  assert.equal(
+    currentProject({ ...state, projects: [delivered, latest] }),
+    latest,
+  );
 });
 
 test("cancelling refunds the deposit once and keeps replay deterministic", () => {

@@ -20,6 +20,7 @@
     buildWorkPopup,
     type StagePopupView,
   } from "./popups.ts";
+  import { studioMoment } from "./moment.ts";
   import { createFeedbackSound } from "./sound.ts";
   import { feedbackCueKey, shipFeedback } from "../renderers/feedback.ts";
   import {
@@ -82,7 +83,13 @@
   let saveId = $state("save_main");
   let studio = $state<StudioState | null>(null);
   let revision = $state(0);
-  let currentVersion = $state<ArtifactVersionRecord | null>(null);
+  let loadedVersion = $state.raw<ArtifactVersionRecord | null>(null);
+  let viewer = $state<HTMLDialogElement>();
+  let viewing = $state(false);
+  let expanded = $state(false);
+  let monitorX = $state(0.5);
+  let monitorY = $state(0.5);
+  let versionError = $state("");
   let previewMode = $state<"phone" | "desktop">("phone");
   let selectedOptional = $state<Record<string, string[]>>({});
   let busy = $state(false);
@@ -104,10 +111,30 @@
   let sceneMounted = $state(false);
   let cueTimers: ReturnType<typeof setTimeout>[] = [];
   let lastCueKey = "";
+  let moment = $state<ReturnType<typeof studioMoment> | null>(null);
+  let momentTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function showMoment(
+    before: StudioState,
+    after: StudioState,
+    action: StudioAction,
+  ) {
+    clearTimeout(momentTimer);
+    moment = studioMoment(before, after, action);
+    momentTimer = setTimeout(() => {
+      moment = null;
+    }, 2400);
+  }
 
   const theme = $derived(settings.theme);
   const themeStyle = $derived(cssVarsText(theme));
   const project = $derived(studio ? currentProject(studio) : null);
+  const versionId = $derived(
+    project?.approvedVersionId ?? project?.candidateVersionId,
+  );
+  const currentVersion = $derived(
+    loadedVersion?.id === versionId ? loadedVersion : null,
+  );
   const active = $derived(studio ? activeProject(studio) : null);
   const cash = $derived(studio ? cashCents(studio) : 0);
   const weeklyNet = $derived(studio ? weeklyNetCents(studio) : 0);
@@ -143,9 +170,18 @@
     studio && popup && popup.id === "work" ? buildWorkPopup(studio) : null,
   );
   const previewDoc = $derived.by(() => {
-    if (!currentVersion) return "";
     try {
-      return buildPreviewDocument(currentVersion.files);
+      if (currentVersion) return buildPreviewDocument(currentVersion.files);
+      if (!viewing || !project || versionId || project.status === "cancelled")
+        return "";
+      const offer = offerById.get(project.briefId);
+      if (!offer) return "";
+      return buildPreviewDocument(
+        starterForOffer({
+          ...offer,
+          optionalFeatures: project.optionalFeatures,
+        }),
+      );
     } catch {
       return "";
     }
@@ -167,19 +203,11 @@
       deadlineRiskLabel: preview.deadlineRiskLabel,
     };
   });
-  const exportAvailable = $derived(
-    Boolean(
-      currentVersion?.id ??
-      project?.approvedVersionId ??
-      project?.candidateVersionId,
-    ),
-  );
+  const exportAvailable = $derived(Boolean(versionId));
 
   function sceneState(state: StudioState): LegacyState {
     const running = activeProject(state);
-    const done = state.projects.filter((item) =>
-      ["delivered", "cancelled"].includes(item.status),
-    );
+    const done = state.projects.filter((item) => item.status === "delivered");
     return {
       day: state.day,
       cents: cashCents(state),
@@ -189,7 +217,10 @@
       active: running
         ? {
             id: running.id,
-            left: Math.ceil(running.remainingWorkPoints / 10),
+            left: Math.ceil(
+              running.remainingWorkPoints /
+                allocationPreview(state, running.id).workPointsPerDay,
+            ),
           }
         : null,
     };
@@ -228,7 +259,13 @@
   $effect(() => {
     const reducedMotion = settings.reducedMotion;
     if (!sceneEl) return;
-    const current = createStageRenderer({ reducedMotion });
+    const current = createStageRenderer({
+      reducedMotion,
+      onMonitorPosition(x, y) {
+        monitorX = x;
+        monitorY = y;
+      },
+    });
     stageInstance = current;
     current.mount(sceneEl);
     sceneMounted = true;
@@ -280,6 +317,7 @@
   });
 
   onDestroy(() => {
+    clearTimeout(momentTimer);
     for (const timer of cueTimers) clearTimeout(timer);
     cueTimers = [];
     feedbackSound.dispose();
@@ -287,23 +325,29 @@
 
   // Load the committed artifact version matching the selected project.
   $effect(() => {
-    const versionId =
-      project?.approvedVersionId ?? project?.candidateVersionId ?? null;
-    if (!versionId) {
-      currentVersion = null;
+    const id = versionId;
+    versionError = "";
+    if (!id) {
+      loadedVersion = null;
       return;
     }
-    if (currentVersion?.id === versionId) return;
-    const repo = portfolio;
-    if (!repo) return;
-    void repo
-      .getVersion(versionId)
+    if (loadedVersion?.id === id || !portfolio) return;
+    let stale = false;
+    void portfolio
+      .getVersion(id)
       .then((version) => {
-        if (version) currentVersion = version;
+        if (stale) return;
+        if (!version) throw Error("The saved product version is unavailable.");
+        loadedVersion = version;
       })
       .catch((reason) => {
-        error = reason instanceof Error ? reason.message : String(reason);
+        if (!stale)
+          versionError =
+            reason instanceof Error ? reason.message : String(reason);
       });
+    return () => {
+      stale = true;
+    };
   });
 
   // Play mode advances days on a timer only while visible and actively working.
@@ -468,6 +512,7 @@
     }
     try {
       const snapshot = await studioRepo.applyAction(saveId, action, offers);
+      showMoment(studio, snapshot.studio, action);
       studio = snapshot.studio;
       revision = snapshot.revision;
       return true;
@@ -576,7 +621,8 @@
       );
       studio = snapshot.studio;
       revision = snapshot.revision;
-      currentVersion = version;
+      showMoment(state, snapshot.studio, action);
+      loadedVersion = version;
       notice = `Committed ${versionId} for review.`;
     } catch (reason) {
       error = describeError(reason);
@@ -607,16 +653,13 @@
 
   async function exportZip() {
     const repo = portfolio;
-    const versionId =
-      currentVersion?.id ??
-      project?.approvedVersionId ??
-      project?.candidateVersionId;
-    if (!repo || !versionId) return;
+    const exportId = versionId;
+    if (!repo || !exportId) return;
     error = "";
     notice = "";
     try {
-      const version = await repo.getVersion(versionId);
-      if (!version) throw Error(`Artifact version ${versionId} was not found`);
+      const version = await repo.getVersion(exportId);
+      if (!version) throw Error(`Artifact version ${exportId} was not found`);
       const pkg = portablePackage(version);
       const blob = new Blob([new Uint8Array(pkg.zip)], {
         type: "application/zip",
@@ -659,7 +702,8 @@
         version: pack.version,
         stateVersion: pack.stateVersion,
       }));
-      currentVersion = null;
+      moment = null;
+      loadedVersion = null;
       cancelArmed = false;
       popup = null;
       notice = "Started a new studio save. Your portfolio is kept.";
@@ -712,12 +756,15 @@
     {:else if studio}
       <section class="hud" aria-label="Studio summary">
         <div class="stat">
-          <span>Cash</span>
-          <strong data-testid="cash">{formatCash(cash)}</strong>
+          <span>Studio cash</span>
+          {#key cash}<strong
+              data-testid="cash"
+              class:earned={moment && moment.cash > 0}
+            >
+              {formatCash(cash)}
+            </strong>{/key}
           <small>
-            Opening {formatCash(studio.openingCents)} · Week {studio.week} net {formatCash(
-              weeklyNet,
-            )}
+            Week {studio.week} net {formatCash(weeklyNet)}
           </small>
         </div>
         <div class="stat">
@@ -726,7 +773,9 @@
             {studio.paused ? "Paused" : `Playing ${studio.speed}×`}
           </strong>
           <small>
-            Bedroom cost {formatCash(-7500)} each week · Founder 10 work pts/day
+            {activeDeveloping
+              ? `${sceneAllocation?.workPointsPerDay} pts/day`
+              : "Rent $75/week"}
           </small>
         </div>
       </section>
@@ -742,86 +791,126 @@
         <div class="column">
           <section class="card scene-card" aria-label="Bedroom studio stage">
             <div class="stage-shell">
+              <div class="scene-heading">
+                <strong>Bedroom studio</strong>
+                <span>
+                  {activeDeveloping
+                    ? sceneAllocation?.label
+                    : (stageModel.pinboard.statusLabel ?? "Open for work")}
+                </span>
+              </div>
               <div
-                class="scene"
-                aria-label="Bedroom studio"
-                bind:this={sceneEl}
-              ></div>
-              {#if feedback && showFeedback}
+                class="workstation"
+                style:--screen-x={monitorX * 100 + "%"}
+                style:--screen-y={monitorY * 100 + "%"}
+              >
                 <div
-                  class="ship-feedback"
-                  class:flop={feedback.outcome === "flop"}
-                  class:reduced={feedback.motion.reduced}
-                  data-testid="ship-feedback"
-                  data-phase={feedback.phase}
-                  data-outcome={feedback.outcome}
-                  data-stamp={feedback.stamps
-                    .map((stamp) => `${stamp.id}:${stamp.result}`)
-                    .join(",")}
-                  role="status"
-                  aria-live="polite"
+                  class="scene"
+                  aria-label="Bedroom studio"
+                  bind:this={sceneEl}
+                ></div>
+                {#if !popup && !drawerOpen && !viewing}{@render eventCue()}{/if}
+                <button
+                  class="monitor"
+                  data-testid="stage-monitor"
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-label="Open product monitor"
+                  onclick={() => {
+                    viewing = true;
+                    viewer?.showModal();
+                  }}
                 >
-                  <p class="ship-head">
-                    <strong>{feedback.title}</strong>
-                    <span>{feedback.clientName}</span>
-                    {#if feedback.score}
-                      <em>{feedback.score.label}</em>
-                    {/if}
-                  </p>
-                  <p class="ship-summary">{feedback.summary}</p>
-                  {#if feedback.stamps.length}
-                    <ul class="ship-stamps" aria-label="Review checks">
-                      {#each feedback.stamps as stamp (stamp.id)}
-                        <li
-                          data-result={stamp.result}
-                          aria-label={stamp.ariaLabel}
-                        >
-                          {stamp.label}
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                  {#if feedback.critics.length}
-                    <ul class="ship-critics" aria-label="Critic lines">
-                      {#each feedback.critics as critic (critic.critic)}
-                        <li data-tone={critic.tone}>
-                          <strong>{critic.critic}</strong>
-                          <span>{critic.line}</span>
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                  {#if feedback.delivery}
-                    <p class="ship-delivery">
-                      <span>{feedback.delivery.parcel.label}</span>
-                      <span>
-                        {feedback.delivery.clientBubble.speaker}:
-                        {feedback.delivery.clientBubble.text}
-                      </span>
+                  <span>Preview</span>
+                </button>
+              </div>
+              {#if project && project.status !== "cancelled"}{@render workMeter()}{/if}
+              <dialog
+                bind:this={viewer}
+                class="viewer"
+                class:expanded
+                aria-labelledby="monitor-title"
+                onclose={() => {
+                  viewing = false;
+                  expanded = false;
+                  viewer?.removeAttribute("style");
+                }}
+                oncancel={(event) => {
+                  if (expanded) {
+                    event.preventDefault();
+                    expanded = false;
+                  }
+                }}
+              >
+                <header class="popup-head">
+                  <h2 id="monitor-title">
+                    {project?.title ?? "Product monitor"}
+                  </h2>
+                  <button
+                    type="button"
+                    class="chip"
+                    onclick={() => viewer?.close()}
+                  >
+                    Close
+                  </button>
+                </header>
+                {#if viewing}
+                  {#if !project || project.status === "cancelled"}
+                    <p>
+                      Choose a commission on the phone to preview its starter.
                     </p>
-                  {/if}
-                  {#if feedback.coins.length}
-                    <ul class="ship-coins" aria-label="Settled coins">
-                      {#each feedback.coins as coin (coin.index)}
-                        <li aria-label={coin.ariaLabel}>
-                          {formatCash(coin.amountCents)}
-                        </li>
-                      {/each}
-                    </ul>
-                  {/if}
-                  {#if feedback.rainCloud}
-                    <p
-                      class="ship-rain"
-                      aria-label={feedback.rainCloud.ariaLabel}
+                  {:else if versionError}
+                    <p role="alert">{versionError}</p>
+                  {:else if versionId && !currentVersion}
+                    <p role="status">Loading saved version…</p>
+                  {:else}
+                    <p class="small" data-testid="monitor-status">
+                      {#if currentVersion}
+                        {project.status === "delivered"
+                          ? "Delivered"
+                          : project.status === "accepted"
+                            ? "Approved"
+                            : "In review"} · {currentVersion.id}
+                      {:else}
+                        Starter · {project.work.spent} / {project.workPoints} work
+                        points · Awaiting checks
+                      {/if}
+                    </p>
+                    <div class="row">
+                      <button
+                        class="chip"
+                        type="button"
+                        aria-pressed={previewMode === "phone"}
+                        onclick={() => (previewMode = "phone")}
+                      >
+                        Phone
+                      </button>
+                      <button
+                        class="chip"
+                        type="button"
+                        aria-pressed={previewMode === "desktop"}
+                        onclick={() => (previewMode = "desktop")}
+                      >
+                        Desktop
+                      </button>
+                      <button
+                        class="chip"
+                        type="button"
+                        aria-pressed={expanded}
+                        onclick={() => (expanded = !expanded)}
+                      >
+                        {expanded ? "Restore" : "Fullscreen"}
+                      </button>
+                    </div>
+                    <div
+                      class="preview-stage"
+                      class:phone={previewMode === "phone"}
                     >
-                      <span>{feedback.rainCloud.label}</span>
-                      {#each rainDrops as drop (drop)}
-                        <i class="ship-drop" style={`--drop:${drop}`}></i>
-                      {/each}
-                    </p>
+                      {@render productFrame()}
+                    </div>
                   {/if}
-                </div>
-              {/if}
+                {/if}
+              </dialog>
               <div class="stage-overlay">
                 <div
                   class="stage-anchors"
@@ -837,7 +926,22 @@
                     onclick={(event) =>
                       openPopup({ id: "offers" }, event.currentTarget)}
                   >
-                    <small>Open</small>
+                    <svg
+                      class:ring={!active}
+                      aria-hidden="true"
+                      width="23"
+                      height="23"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <path
+                        d="M3 3h5l2 5-3 2q2 5 7 7l2-3 5 2v5C11 23 1 13 3 3Z"
+                      /><path d="M14 3q6 1 7 7m-7-3q2 0 3 3" />
+                    </svg>
                     <strong>{stageModel.phone.label}</strong>
                     <span>{stageModel.phone.sublabel}</span>
                   </button>
@@ -852,7 +956,21 @@
                     onclick={(event) =>
                       openPopup({ id: "work" }, event.currentTarget)}
                   >
-                    <small>Open</small>
+                    <svg
+                      aria-hidden="true"
+                      width="23"
+                      height="23"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2"
+                      stroke-linecap="round"
+                      stroke-linejoin="round"
+                    >
+                      <rect x="4" y="4" width="16" height="17" rx="2" /><path
+                        d="M9 2h6v5H9zM8 12h8m-8 4h5"
+                      />
+                    </svg>
                     <strong>{stageModel.pinboard.label}</strong>
                     <span>{stageModel.pinboard.sublabel}</span>
                   </button>
@@ -898,11 +1016,6 @@
                 </div>
               </div>
             </div>
-            <p class="muted small">
-              A small town studio. Take a contract, work its work points with
-              explicit day ticks, review the real starter, then deliver and
-              settle the balance once. Save revision {revision}.
-            </p>
           </section>
         </div>
 
@@ -935,22 +1048,180 @@
                 </button>
               {/if}
             </div>
-            <dl class="facts compact">
-              <div>
-                <dt>Phone</dt>
-                <dd>{stageModel.phone.sublabel}</dd>
-              </div>
-              <div>
-                <dt>Pinboard</dt>
-                <dd>{stageModel.pinboard.sublabel}</dd>
-              </div>
-            </dl>
+            {#if project && project.status !== "cancelled"}
+              <ol class="steps" aria-label="Commission milestones">
+                {#each ["Build", "Review", "Approve", "Deliver"] as step, i (step)}
+                  {@const index = [
+                    "developing",
+                    "review",
+                    "accepted",
+                    "delivered",
+                  ].indexOf(project.status)}
+                  <li
+                    class:done={i < index || index === 3}
+                    aria-current={i === index ? "step" : undefined}
+                  >
+                    <b>{i < index || index === 3 ? "✓" : i + 1}</b>{step}
+                  </li>
+                {/each}
+              </ol>
+            {:else}
+              <p class="muted small">
+                Your first deposit lands when you accept a brief. Try the
+                working starter on the desk monitor.
+              </p>
+            {/if}
           </section>
+          {#if feedback && showFeedback}
+            <div
+              class="ship-feedback"
+              class:flop={feedback.outcome === "flop"}
+              class:reduced={feedback.motion.reduced}
+              data-testid="ship-feedback"
+              data-phase={feedback.phase}
+              data-outcome={feedback.outcome}
+              data-stamp={feedback.stamps
+                .map((stamp) => `${stamp.id}:${stamp.result}`)
+                .join(",")}
+              role="status"
+              aria-live="polite"
+            >
+              <p class="ship-head">
+                <strong>{feedback.title}</strong>
+                <span>{feedback.clientName}</span>
+                {#if feedback.score}
+                  <em>{feedback.score.label}</em>
+                {/if}
+              </p>
+              <p class="ship-summary">{feedback.summary}</p>
+              {#if feedback.stamps.length}
+                <ul class="ship-stamps" aria-label="Review checks">
+                  {#each feedback.stamps as stamp (stamp.id)}
+                    <li data-result={stamp.result} aria-label={stamp.ariaLabel}>
+                      {stamp.label}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              {#if feedback.critics.length}
+                <ul class="ship-critics" aria-label="Critic lines">
+                  {#each feedback.critics as critic (critic.critic)}
+                    <li data-tone={critic.tone}>
+                      <strong>{critic.critic}</strong>
+                      <span>{critic.line}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              {#if feedback.delivery}
+                <p class="ship-delivery">
+                  <span>{feedback.delivery.parcel.label}</span>
+                  <span>
+                    {feedback.delivery.clientBubble.speaker}:
+                    {feedback.delivery.clientBubble.text}
+                  </span>
+                </p>
+              {/if}
+              {#if feedback.coins.length}
+                <ul class="ship-coins" aria-label="Settled coins">
+                  {#each feedback.coins as coin (coin.index)}
+                    <li
+                      style:animation-delay={coin.index * 90 + "ms"}
+                      aria-label={coin.ariaLabel}
+                    >
+                      {formatCash(coin.amountCents)}
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
+              {#if feedback.rainCloud}
+                <p class="ship-rain" aria-label={feedback.rainCloud.ariaLabel}>
+                  <span>{feedback.rainCloud.label}</span>
+                  {#each rainDrops as drop (drop)}
+                    <i class="ship-drop" style={`--drop:${drop}`}></i>
+                  {/each}
+                </p>
+              {/if}
+            </div>
+          {/if}
         </div>
       </div>
     {/if}
   </div>
 
+  {#snippet workMeter()}
+    {#if project}
+      {@const percent = Math.floor(
+        (project.work.spent * 100) / project.workPoints,
+      )}
+      <div class="meter" data-testid="work-meter">
+        <div class="meter-label">
+          <strong>
+            {project.status === "developing"
+              ? project.title
+              : stageModel.pinboard.statusLabel}
+          </strong><span>
+            {project.work.spent} / {project.workPoints} pts · {percent}%
+          </span>
+        </div>
+        <div
+          class="track"
+          role="progressbar"
+          aria-label="Development progress"
+          aria-valuenow={percent}
+        >
+          <div class="fill" style:transform={`scaleX(${percent / 100})`}></div>
+        </div>
+      </div>
+    {/if}
+  {/snippet}
+
+  {#snippet eventCue()}
+    <div class="cue-space" role="status" aria-live="polite">
+      {#if !moment && popup && activeDeveloping && project && studio}
+        <span class="muted small">
+          Day {studio.day} · Due day {project.deadlineDay} · {sceneAllocation?.workPointsPerDay}
+          pts/day
+        </span>
+      {/if}
+      {#if moment?.label}
+        {#key revision}
+          <div
+            class="cue"
+            data-testid="action-feedback"
+            class:gain={moment.cash > 0}
+            class:loss={moment.cash < 0}
+          >
+            {moment.label}
+            {#if moment.cash > 0}
+              {#each [0, 1, 2, 3, 4] as i (i)}
+                <i
+                  aria-hidden="true"
+                  style:--x={`${(i - 2) * 32}px`}
+                  style:--delay={`${i * 55}ms`}
+                >
+                  $
+                </i>
+              {/each}
+            {/if}
+          </div>
+        {/key}
+      {/if}
+    </div>
+  {/snippet}
+
+  {#snippet productFrame()}
+    {#if previewDoc}
+      <iframe
+        title="Starter preview"
+        sandbox={PREVIEW_SANDBOX}
+        srcdoc={previewDoc}
+        referrerpolicy="no-referrer"
+      ></iframe>
+    {:else}
+      <p class="error">Preview document could not be built.</p>
+    {/if}
+  {/snippet}
   {#if popup && studio}
     <div class="popup-layer">
       <button
@@ -960,7 +1231,7 @@
         tabindex="-1"
         onclick={closePopup}
       ></button>
-      <section
+      <div
         class="stage-popup"
         role="dialog"
         aria-modal="true"
@@ -970,6 +1241,13 @@
         tabindex="-1"
         onkeydown={handlePopupKeydown}
       >
+        {#if popup.id === "work" || popup.id === "allocation"}
+          <div class="popup-live">
+            {#if popup.id === "work"}{@render workMeter()}{/if}
+            {@render eventCue()}
+            {#if error}<p class="error" role="alert">{error}</p>{/if}
+          </div>
+        {/if}
         {#if popup.id === "offers"}
           <header class="popup-head">
             <div>
@@ -1193,6 +1471,51 @@
 
           {#if workPopup.project}
             {@const current = workPopup.project}
+            {#if current.status === "developing"}
+              <div
+                class="popup-time"
+                role="group"
+                aria-label="Work time controls"
+              >
+                <button
+                  class="chip"
+                  type="button"
+                  disabled={busy}
+                  aria-pressed={timeControls?.pausePressed}
+                  onclick={() => runAction(timeControls.pauseAction)}
+                >
+                  {timeControls.pauseLabel}
+                </button>
+                {#each timeControls.speeds as option (option.speed)}
+                  <button
+                    class="chip"
+                    class:selected={option.pressed}
+                    type="button"
+                    disabled={busy}
+                    aria-pressed={option.pressed}
+                    onclick={() => runAction(option.action)}
+                  >
+                    {option.label}
+                  </button>
+                {/each}
+                <button
+                  class="chip"
+                  type="button"
+                  disabled={busy}
+                  onclick={() => runAction(timeControls.nextDayAction)}
+                >
+                  Next day
+                </button>
+                <button
+                  class="chip"
+                  type="button"
+                  disabled={busy}
+                  onclick={() => runAction(timeControls.advanceWeekAction)}
+                >
+                  Advance week
+                </button>
+              </div>
+            {/if}
             <section class="card project-card" data-testid="project">
               <div class="section-head">
                 <div>
@@ -1202,62 +1525,66 @@
                 <strong class="fee">{formatCash(current.feeCents)}</strong>
               </div>
               <p>{current.clientName}. {current.clientPriority}</p>
-              <dl class="facts">
-                <div>
-                  <dt>Audience</dt>
-                  <dd>{current.audience}</dd>
-                </div>
-                <div>
-                  <dt>Need</dt>
-                  <dd>{current.need}</dd>
-                </div>
-                <div>
-                  <dt>Work</dt>
-                  <dd>{workPopup.workLabel}</dd>
-                </div>
-                <div>
-                  <dt>Remaining</dt>
-                  <dd>{workPopup.remainingLabel}</dd>
-                </div>
-                <div>
-                  <dt>Accepted day</dt>
-                  <dd>Day {current.acceptedDay}</dd>
-                </div>
-                <div>
-                  <dt>Deadline</dt>
-                  <dd>{workPopup.deadlineLabel}</dd>
-                </div>
-                <div>
-                  <dt>Deposit received</dt>
-                  <dd>{formatCash(current.depositCents)}</dd>
-                </div>
-                <div>
-                  <dt>Balance on delivery</dt>
-                  <dd>{workPopup.balanceLabel}</dd>
-                </div>
-              </dl>
-              {#if workPopup.allocationSummaryLabel}
-                <p class="muted small">
-                  Pace: {workPopup.allocationSummaryLabel}
-                </p>
-              {/if}
-              <ul class="features">
-                {#each current.requiredFeatures as feature}
-                  <li>
-                    <span>{feature.title}</span><small>
-                      {feature.workPoints} pts · test {feature.testId}
-                    </small>
-                  </li>
-                {/each}
-                {#each current.optionalFeatures as feature}
-                  <li>
-                    <span>{feature.title} (optional)</span><small>
-                      {feature.workPoints} pts · test {feature.testId}
-                    </small>
-                  </li>
-                {/each}
-              </ul>
-
+              <details class="scope" open={current.status === "developing"}>
+                <summary>
+                  Brief &amp; scope · Due day {current.deadlineDay}
+                </summary>
+                <dl class="facts">
+                  <div>
+                    <dt>Audience</dt>
+                    <dd>{current.audience}</dd>
+                  </div>
+                  <div>
+                    <dt>Need</dt>
+                    <dd>{current.need}</dd>
+                  </div>
+                  <div>
+                    <dt>Work</dt>
+                    <dd>{workPopup.workLabel}</dd>
+                  </div>
+                  <div>
+                    <dt>Remaining</dt>
+                    <dd>{workPopup.remainingLabel}</dd>
+                  </div>
+                  <div>
+                    <dt>Accepted day</dt>
+                    <dd>Day {current.acceptedDay}</dd>
+                  </div>
+                  <div>
+                    <dt>Deadline</dt>
+                    <dd>{workPopup.deadlineLabel}</dd>
+                  </div>
+                  <div>
+                    <dt>Deposit received</dt>
+                    <dd>{formatCash(current.depositCents)}</dd>
+                  </div>
+                  <div>
+                    <dt>Balance on delivery</dt>
+                    <dd>{workPopup.balanceLabel}</dd>
+                  </div>
+                </dl>
+                {#if workPopup.allocationSummaryLabel}
+                  <p class="muted small">
+                    Pace: {workPopup.allocationSummaryLabel}
+                  </p>
+                {/if}
+                <ul class="features">
+                  {#each current.requiredFeatures as feature (feature.testId)}
+                    <li>
+                      <span>{feature.title}</span><small>
+                        {feature.workPoints} pts · test {feature.testId}
+                      </small>
+                    </li>
+                  {/each}
+                  {#each current.optionalFeatures as feature (feature.testId)}
+                    <li>
+                      <span>{feature.title} (optional)</span><small>
+                        {feature.workPoints} pts · test {feature.testId}
+                      </small>
+                    </li>
+                  {/each}
+                </ul>
+              </details>
               {#if current.status === "developing"}
                 <div class="actions">
                   <button
@@ -1300,8 +1627,8 @@
                   {/if}
                 </div>
                 <p class="muted small">
-                  Cancelling refunds the deposit in the ledger. Progress only
-                  advances on explicit day ticks.
+                  Cancelling refunds the deposit. Resume to work automatically,
+                  or step through one day at a time.
                 </p>
               {:else if current.status === "review"}
                 {#if !current.artifactId}
@@ -1323,10 +1650,14 @@
                     <h3>Review checks</h3>
                     {#if current.review}
                       <ul class="checks">
-                        {#each current.review.checks as check}
+                        {#each current.review.checks as check, i (check.id)}
                           <li data-result={check.result}>
                             <strong>{check.label}</strong>
-                            <span class="badge" data-result={check.result}>
+                            <span
+                              class="badge"
+                              style:animation-delay={i * 120 + "ms"}
+                              data-result={check.result}
+                            >
                               {check.result}
                             </span>
                             <small>{check.evidence}</small>
@@ -1354,10 +1685,7 @@
                 <div class="review-block">
                   <h3>Approved {current.approvedVersionId}</h3>
                   <p class="muted small">
-                    Version {current.approvedVersionId} is pinned. Deliver once to
-                    post the remaining {formatCash(
-                      current.feeCents - current.depositCents,
-                    )}.
+                    Deliver this version to receive {workPopup.balanceLabel}.
                   </p>
                   <div class="actions">
                     <button
@@ -1365,15 +1693,19 @@
                       disabled={busy || !workPopup.deliverAction}
                       onclick={deliverProject}
                     >
-                      Deliver &amp; settle {formatCash(
-                        current.feeCents - current.depositCents,
-                      )}
+                      Deliver &amp; settle {workPopup.balanceLabel}
                     </button>
                   </div>
                 </div>
               {:else if current.status === "delivered"}
                 <div class="review-block">
                   <h3>Delivered &amp; settled</h3>
+                  {#if feedback?.delivery}
+                    <div class="receipt">
+                      <strong>{feedback.score?.label}</strong>
+                      <p>{feedback.delivery.clientBubble.text}</p>
+                    </div>
+                  {/if}
                   <p class="muted small">{workPopup.deliveredSettledLabel}</p>
                 </div>
               {:else if current.status === "cancelled"}
@@ -1422,16 +1754,7 @@
                   class="preview-stage"
                   class:phone={previewMode === "phone"}
                 >
-                  {#if previewDoc}
-                    <iframe
-                      title="Starter preview"
-                      sandbox={PREVIEW_SANDBOX}
-                      srcdoc={previewDoc}
-                      referrerpolicy="no-referrer"
-                    ></iframe>
-                  {:else}
-                    <p class="error">Preview document could not be built.</p>
-                  {/if}
+                  {@render productFrame()}
                 </div>
                 <p class="muted small">
                   Preview runs in a sandboxed frame without same-origin access,
@@ -1439,50 +1762,6 @@
                 </p>
               </section>
             {/if}
-
-            <div
-              class="popup-time"
-              role="group"
-              aria-label="Work time controls"
-            >
-              <button
-                class="chip"
-                type="button"
-                disabled={busy}
-                aria-pressed={timeControls?.pausePressed}
-                onclick={() => runAction(timeControls.pauseAction)}
-              >
-                {timeControls.pauseLabel}
-              </button>
-              {#each timeControls.speeds as option (option.speed)}
-                <button
-                  class="chip"
-                  class:selected={option.pressed}
-                  type="button"
-                  disabled={busy}
-                  aria-pressed={option.pressed}
-                  onclick={() => runAction(option.action)}
-                >
-                  {option.label}
-                </button>
-              {/each}
-              <button
-                class="chip"
-                type="button"
-                disabled={busy}
-                onclick={() => runAction(timeControls.nextDayAction)}
-              >
-                Next day
-              </button>
-              <button
-                class="chip"
-                type="button"
-                disabled={busy}
-                onclick={() => runAction(timeControls.advanceWeekAction)}
-              >
-                Advance week
-              </button>
-            </div>
           {:else}
             <p class="muted">{workPopup.statusLabel}.</p>
             <p class="muted small">
@@ -1510,7 +1789,7 @@
           </header>
           <p class="muted small">This brief or project is not loaded.</p>
         {/if}
-      </section>
+      </div>
     </div>
   {/if}
 
@@ -1553,15 +1832,10 @@
     max-width: 1180px;
     margin: auto;
   }
-  h1,
   h2,
   h3,
   p {
     margin: 0;
-  }
-  h1 {
-    letter-spacing: -1.3px;
-    font: var(--font-display);
   }
   h2 {
     font-size: 20px;
@@ -1646,7 +1920,7 @@
   }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+    grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
     gap: 16px;
     align-items: start;
   }
@@ -1657,14 +1931,7 @@
     min-width: 0;
   }
   .ship-feedback {
-    position: absolute;
-    z-index: 2;
-    top: 84px;
-    left: 50%;
-    transform: translateX(-50%);
-    width: min(92%, 430px);
-    max-height: calc(100% - 150px);
-    overflow: auto;
+    margin-top: 8px;
     padding: 10px 12px;
     border: 1px solid var(--line);
     border-radius: var(--radius-panel);
@@ -1676,7 +1943,6 @@
     display: flex;
     flex-direction: column;
     gap: 6px;
-    pointer-events: none;
     box-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
     animation: ship-in 220ms ease-out;
   }
@@ -1766,11 +2032,11 @@
   @keyframes ship-in {
     from {
       opacity: 0;
-      transform: translate(-50%, 8px);
+      transform: translateY(8px);
     }
     to {
       opacity: 1;
-      transform: translate(-50%, 0);
+      transform: translateY(0);
     }
   }
   @keyframes ship-drop {
@@ -1796,14 +2062,93 @@
     overflow: hidden;
     border-radius: var(--radius-scene);
   }
-  .stage-overlay {
+  .workstation {
+    position: relative;
+  }
+  .monitor {
     position: absolute;
-    inset: 8px;
+    left: var(--screen-x);
+    top: var(--screen-y);
+    transform: translate(-50%, -50%);
+    width: 48px;
+    height: 44px;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    cursor: pointer;
+  }
+  .workstation:has(:global([data-renderer="text"])) .monitor {
+    position: static;
+    transform: none;
+    width: auto;
+  }
+  .workstation:has(:global([data-renderer="text"])) .monitor span {
+    position: static;
+    display: block;
+    transform: none;
+  }
+  .workstation:has(:global([data-renderer="room"])) .monitor {
+    left: calc(88% - 142px);
+    top: calc(100% - 124px);
+    width: 108px;
+    height: 80px;
+  }
+  .monitor span {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--accent);
+    color: var(--on-accent);
+    border-radius: var(--radius-control);
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+  .viewer {
+    width: min(92vw, 960px);
+    max-width: 100vw;
+    max-height: 100dvh;
+    min-width: min(300px, 100vw);
+    min-height: min(180px, 100dvh);
+    padding: 14px;
+    background: var(--bg);
+    color: var(--fg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+  .viewer[open] {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
     gap: 8px;
-    pointer-events: none;
+  }
+  .viewer:has(.preview-stage) {
+    height: 85dvh;
+    resize: both;
+  }
+  .viewer.expanded {
+    width: 100vw !important;
+    height: 100dvh !important;
+    margin: 0;
+    border-radius: 0;
+    resize: none;
+  }
+  .viewer::backdrop {
+    background: rgb(16 12 20 / 60%);
+  }
+  .viewer .preview-stage {
+    flex: 1;
+    min-height: 120px;
+  }
+  .viewer .preview-stage iframe {
+    height: 100%;
+  }
+  .stage-overlay {
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
   }
   .stage-anchors,
   .stage-time {
@@ -1812,9 +2157,10 @@
     flex-wrap: wrap;
     align-items: flex-start;
   }
-  .stage-anchors > *,
-  .stage-time > * {
-    pointer-events: auto;
+  .stage-anchors {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
   }
   .stage-anchor {
     display: flex;
@@ -1829,9 +2175,6 @@
     color: var(--panel-fg);
     text-align: left;
     font: inherit;
-  }
-  .stage-anchor small {
-    font-size: 10px;
   }
   .stage-anchor strong {
     font: var(--font-display);
@@ -2021,6 +2364,12 @@
     flex-direction: column;
     gap: 10px;
   }
+  .stage-popup:has(.popup-live) {
+    scroll-padding-top: 110px;
+  }
+  .stage-popup > * {
+    flex-shrink: 0;
+  }
   .stage-popup:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
@@ -2151,9 +2500,6 @@
     }
   }
   @media (max-width: 520px) {
-    .hud {
-      grid-template-columns: 1fr;
-    }
     .facts {
       grid-template-columns: 1fr;
     }
@@ -2176,6 +2522,354 @@
       padding: 6px 8px;
     }
   }
+  @media (min-width: 760px) {
+    .stat {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      column-gap: 14px;
+      align-items: center;
+    }
+    .stat strong {
+      grid-row: 1/3;
+      font-size: 24px;
+      letter-spacing: -0.6px;
+    }
+    .stat > span,
+    .stat small {
+      grid-column: 2;
+    }
+  }
+  .scene-heading,
+  .meter-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .scene-heading {
+    margin-bottom: 10px;
+  }
+  .scene-heading span,
+  .meter-label span {
+    color: var(--muted);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+  .scene :global([data-renderer="stage"]) {
+    height: clamp(260px, 44vw, 414px);
+  }
+  .scene :global(.hd-stage-readout),
+  .scene :global(.hd-stats) {
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    padding: 0;
+    border: 0;
+  }
+  .meter {
+    padding: 10px 0 6px;
+  }
+  .meter-label {
+    font-size: 14px;
+    margin-bottom: 6px;
+  }
+  .track {
+    height: 13px;
+    border-radius: 6px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--accent) 14%, var(--bg));
+    box-shadow: inset 0 2px 3px #0002;
+  }
+  .fill {
+    height: 100%;
+    background:
+      repeating-linear-gradient(
+        115deg,
+        transparent 0 12px,
+        #ffffff26 12px 18px
+      ),
+      var(--accent);
+    transform-origin: left;
+    transition: transform 280ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .popup-live {
+    position: sticky;
+    top: -16px;
+    z-index: 3;
+    background: var(--bg);
+    margin: -16px -16px 0;
+    padding: 4px 16px 0;
+    box-shadow: 0 4px 8px #0001;
+  }
+  .popup-live .cue-space {
+    min-height: 36px;
+    display: grid;
+    place-items: center;
+  }
+  .workstation .cue-space {
+    position: absolute;
+    inset: 10px 0 auto;
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+  .cue {
+    position: relative;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-size: 14px;
+    padding: 6px 12px;
+    font-weight: 800;
+    animation: pop-in 240ms ease-out;
+    text-align: center;
+  }
+  .cue.gain {
+    background: #ffcf54;
+    color: #392809;
+  }
+  .cue.loss {
+    background: #843321;
+    color: white;
+  }
+  .cue i {
+    position: absolute;
+    left: calc(50% - 10px);
+    top: 0;
+    pointer-events: none;
+    width: 22px;
+    height: 22px;
+    background: #ffce40;
+    color: #604015;
+    border: 2px solid #cc8812;
+    border-radius: 50%;
+    font-style: normal;
+    animation: coin-flight 780ms ease-out var(--delay) both;
+  }
+  @keyframes coin-flight {
+    0% {
+      transform: translate(0, 10px);
+      opacity: 0;
+    }
+    30% {
+      opacity: 1;
+    }
+    65% {
+      transform: translate(var(--x), -28px) rotate(25deg);
+      opacity: 1;
+    }
+    100% {
+      transform: translate(var(--x), 28px) rotate(90deg);
+      opacity: 0;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.94);
+    }
+    70% {
+      transform: scale(1.03);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes stamp-in {
+    from {
+      opacity: 0;
+      transform: scale(1.6) rotate(-12deg);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes ring {
+    0%,
+    40%,
+    100% {
+      transform: none;
+    }
+    10%,
+    30% {
+      transform: rotate(14deg);
+    }
+    20% {
+      transform: rotate(-14deg);
+    }
+  }
+  .ring {
+    animation: ring 1s ease-in-out 3;
+  }
+  .earned,
+  .receipt,
+  .ship-coins li {
+    animation: pop-in 260ms ease-out both;
+  }
+  .checks .badge {
+    animation: stamp-in 230ms ease-out both;
+  }
+  .receipt {
+    padding: 12px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    border-left: 4px solid var(--accent);
+    border-radius: 8px;
+  }
+  .steps {
+    margin: 8px 0 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    list-style: none;
+    font-size: 12px;
+    text-align: center;
+  }
+  .steps b {
+    margin: 0 auto 5px;
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+  }
+  .steps li[aria-current] b,
+  .steps li.done b {
+    background: var(--accent);
+    color: var(--on-accent);
+    animation: pop-in 200ms ease-out;
+  }
+  .scope {
+    margin-block: 12px;
+  }
+  .scope summary {
+    cursor: pointer;
+    font-weight: 700;
+    padding: 8px 0;
+  }
+  .stage-anchor {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    column-gap: 10px;
+    align-items: center;
+    padding: 10px;
+    box-shadow: 0 3px var(--line);
+  }
+  .stage-anchor svg {
+    grid-row: span 2;
+    color: var(--accent);
+  }
+  .stage-anchor span {
+    grid-column: 2;
+  }
+  .stage-time,
+  .popup-time {
+    display: grid;
+    grid-template-columns: 1fr auto auto 1fr 1fr;
+    align-items: stretch;
+  }
+  .stage-time .chip,
+  .popup-time .chip {
+    padding: 6px;
+    min-height: 42px;
+  }
+  .stage-time .chip:nth-last-child(2),
+  .popup-time .chip:nth-last-child(2) {
+    background: var(--accent);
+    color: var(--on-accent);
+    border-color: var(--accent);
+  }
+  button:not(.monitor, .popup-backdrop) {
+    transition:
+      transform 120ms ease-out,
+      box-shadow 120ms ease-out;
+  }
+  button:not(.monitor, .popup-backdrop):active {
+    transform: translateY(2px);
+    box-shadow: none;
+  }
+  .monitor:hover span,
+  .monitor:focus-visible span {
+    outline: 2px solid var(--on-accent);
+    box-shadow: 0 3px 10px #0004;
+  }
+  .desk-card h2 {
+    font-size: clamp(22px, 2.3vw, 32px);
+    line-height: 1.15;
+  }
+  .desk-card .actions button {
+    width: 100%;
+  }
+  .desk-card,
+  .project-card,
+  .preview-card,
+  .popup-head {
+    overflow-wrap: anywhere;
+  }
+  @media (max-width: 600px) {
+    .brand {
+      font-size: 20px;
+    }
+    .tag {
+      display: none;
+    }
+    .topbar {
+      gap: 6px;
+      padding: 10px 0;
+    }
+    .top-actions {
+      gap: 4px;
+    }
+    .top-actions button {
+      padding: 6px;
+      font-size: 12px;
+      min-height: 36px;
+    }
+    .stat,
+    .scene-card {
+      padding: 10px;
+    }
+    .stat small {
+      font-size: 10px;
+      letter-spacing: 0;
+    }
+    .stage-time,
+    .popup-time {
+      gap: 4px;
+      grid-template-columns: 1fr 36px 36px 1fr 1fr;
+    }
+    .stage-time .chip,
+    .popup-time .chip {
+      font-size: 12px;
+      padding: 3px;
+    }
+    .stage-anchor {
+      padding: 8px;
+      column-gap: 5px;
+    }
+    .stage-anchor svg {
+      width: 18px;
+    }
+    .stage-anchor span {
+      font-size: 11px;
+    }
+    .scene :global([data-renderer="stage"]) {
+      height: clamp(220px, 70vw, 350px);
+    }
+  }
+  main[data-reduced-motion="true"] .cue i {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cue i {
+      display: none;
+    }
+  }
+
   main[data-reduced-motion="true"] * {
     animation: none !important;
     transition: none !important;
@@ -2183,6 +2877,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     * {
+      animation: none !important;
       scroll-behavior: auto !important;
       transition: none !important;
     }

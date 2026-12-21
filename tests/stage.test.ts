@@ -372,6 +372,8 @@ test("Three.js stage builds a procedural toy room and an identical readout", () 
   const camera = fake.state.camera;
   assert.ok(glScene);
   assert.ok(camera);
+  assert.equal(glScene.getObjectByName("shipped-0")?.visible, true);
+  assert.equal(glScene.getObjectByName("shipped-1")?.visible, false);
   assert.equal((camera as THREE.OrthographicCamera).isOrthographicCamera, true);
   assert.ok(glScene.background instanceof THREE.Color);
   for (const name of ROOM_PROPS) {

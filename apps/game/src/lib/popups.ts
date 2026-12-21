@@ -16,7 +16,7 @@ import {
 } from "../../../../packages/core/src/studio.ts";
 import type { Category } from "../../../../packages/core/src/game.ts";
 import { formatCash } from "../renderers/readout.ts";
-import { failedRequiredChecks } from "./drawer.ts";
+import { deliveryBalance, failedRequiredChecks } from "./drawer.ts";
 
 /**
  * Pure view models for the contextual popups that live over the stage.
@@ -473,7 +473,7 @@ export function buildWorkPopup(state: StudioState): StageWorkPopup {
       : null;
   const deliveredSettledLabel =
     project.status === "delivered"
-      ? `Settled ${formatCash(project.feeCents)} against ${project.contractId}. Pinned version ${project.approvedVersionId}.`
+      ? `Settled ${formatCash(project.depositCents + deliveryBalance(state, project))} against ${project.contractId}. Pinned version ${project.approvedVersionId}.`
       : null;
 
   return Object.freeze({
@@ -481,7 +481,7 @@ export function buildWorkPopup(state: StudioState): StageWorkPopup {
     title: project.title,
     statusLabel: statusLabel(project.status),
     feeLabel: formatCash(project.feeCents),
-    balanceLabel: formatCash(project.feeCents - project.depositCents),
+    balanceLabel: formatCash(deliveryBalance(state, project)),
     workLabel: `${project.work.spent} / ${project.workPoints} work points`,
     remainingLabel: `${project.remainingWorkPoints} work points left`,
     deadlineLabel: projectDeadlineLabel(state, project),
@@ -566,7 +566,7 @@ export function buildStageModel(
     guide = Object.freeze({
       headline: project.title,
       detail: `${project.approvedVersionId} is approved. Deliver and settle ${formatCash(
-        project.feeCents - project.depositCents,
+        deliveryBalance(state, project),
       )} from the pinboard.`,
       actionLabel: "Open pinboard",
       actionTarget: "work" as const,
@@ -574,7 +574,7 @@ export function buildStageModel(
   } else if (project.status === "delivered") {
     guide = Object.freeze({
       headline: project.title,
-      detail: `Settled ${formatCash(project.feeCents)} against ${project.contractId}. Export the ZIP from Menu → Settings.`,
+      detail: `Settled ${formatCash(project.depositCents + deliveryBalance(state, project))} including the deposit. Export the ZIP from Menu → Settings.`,
       actionLabel: "Open pinboard",
       actionTarget: "work" as const,
     });

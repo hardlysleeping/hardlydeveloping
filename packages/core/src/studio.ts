@@ -608,7 +608,7 @@ export function activeProject(state: StudioState): StudioProject | null {
 export function currentProject(state: StudioState): StudioProject | null {
   return (
     activeProject(state) ??
-    state.projects.find((project) => project.status === "delivered") ??
+    state.projects.findLast((project) => project.status === "delivered") ??
     state.projects[state.projects.length - 1] ??
     null
   );

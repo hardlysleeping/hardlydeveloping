@@ -25,13 +25,10 @@
 - **Text fallback** (`textFallback.ts`): semantic DOM lines showing the same
   canonical readout plus activity and ambient time, with no CSS art dependency.
 
-`apps/game/src/lib/Studio.svelte` mounts the room renderer into its stage
-section, renders from state changes through a separate effect, and applies the
-derived theme CSS variables on `<main>`. Game actions stay in the pure core
-command layer; themes and renderers never mutate state.
+The studio loads the procedural Three.js stage and falls back to the CSS room or text. The host projects the monitor control from the screen mesh and recomputes its position when the room changes size. The CSS fallback anchors the same button over the drawn screen. The first four deliveries add framed checks to the 3D wall. Cancelled projects do not count.
 
-Proof: `tests/renderers.test.ts` (scene projection, theme tokens, two palettes
-plus text fallback readout equality, lifecycle mount/render/dispose, checksum
-stability) and `tests/smoke.py` (real Astro build at 375 px: room readout,
-staff presence, theme toggle leaving the readout unchanged, unchanged scroll
-width).
+The monitor and pinboard share one sandboxed preview implementation. Before review the monitor uses the local starter for the chosen scope and reports real work points. Once a version is attached, the viewer waits for that exact saved version. Expanding the dialog uses the full viewport and retains iframe state.
+
+The stage and popup show work progress and a short status message computed from the previous and next committed snapshots. Reloading a save restores progress without repeating a reward. The visual cues have no route back into the reducer.
+
+Run the renderer, stage and popup tests with `npm test`. The browser smoke test exercises a narrow phone, desktop resizing, forced WebGL fallback, keyboard and pointer input, reduced motion, export and reload.

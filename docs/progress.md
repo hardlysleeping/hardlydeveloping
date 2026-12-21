@@ -4,7 +4,12 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
-Next card is HS-012. Use the fields below for each entry.
+## HS-116 · Product monitor and dynamic studio feedback — Done
+
+- Click the desk monitor to try the real scoped starter during development or the exact saved version after attachment. Phone and desktop widths, drag resize, viewport fullscreen, Escape and focus return share the pinboard sandbox. A late storage read cannot replace the current product. The latest delivery remains selected after shipping multiple commissions.
+- The room stays visible above the controls. The stage and pinboard show actual work earned, progress, checks and payout changes. Positive cash events trigger coin animations. The first four deliveries add framed checks to the wall. Reduced motion keeps the information visible. Cancellation no longer counts as a shipment. The drawer and pinboard quote the projected payout and show the ledger amount after delivery.
+- Verified with Node 24, the Svelte autofixer, formatting, TypeScript, 134 passing tests, production build and three consecutive Chromium journeys. The test waits for a painted iframe before pointer input and covers keyboard filtering, sandbox isolation, reduced motion, cash cues, independent ZIP, reload without a second reward, desktop resizing and forced CSS room fallback.
+- Limits include viewport fullscreen, a scoped local starter with real work progress until the checked version exists, headless Chromium coverage only and the existing large Three.js chunk warning. No external calls or spending. Next card is HS-117 for distinct local alternatives.
 
 ## HS-115 · Prove the stage is equivalent across renderers — Done
 
