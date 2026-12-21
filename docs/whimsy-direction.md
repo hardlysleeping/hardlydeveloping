@@ -68,7 +68,22 @@ you read and steer the simulation.
 |---|---|---|
 | **City view** | The toy town block: your studio building(s), later branches, rival/client buildings, streets, parks. | Which buildings have lit windows, parcels moving out, crowds of clients at the door; the shape of your growing empire at a glance. |
 | **Building view** | A cutaway of one building — your studio floor(s), desks/stations, wall props, the door, the cash jar. | Agents walking between desks, huddling over a screen, grabbing paper from the shelf, carrying a parcel to the door, taking a break; who is working on what and where the bottleneck is. |
-| **Station view** | Close-up on one desk / one agent's workstation — monitor, sticky notes, coffee, thought bubbles. | The single agent actually working: typing, thinking, stuck, testing, cheering, slumped asleep — with the live progress and the decision controls for that job. |
+| **Station view** | Close-up on one desk / one agent's workstation — monitor, sticky notes, coffee, thought bubbles. | The single agent actually working at the correct station: typing, thinking, testing, cheering — with live progress and the decision controls for that job. |
+
+### Agent states and stations
+
+Agents are never player-controlled; the simulation state decides where each agent is
+and what they do, so watching them tells you what is going on.
+
+| Sim state | Where the agent is | What you see |
+|---|---|---|
+| **Working** (active job/assignment) | At their correct station (their desk; QA at the test bench; shipping at the parcel door) | Typing, thinking, thought bubbles, testing stamps, progress popping |
+| **Waiting / on hold** (blocked on a decision, approval, paused job or review) | At a desk/hold spot with a clear hold cue | A pause tag or little clock/flag bubble, tapping fingers, waiting in place — visibly not working |
+| **Not working** (no assignment) | The break room / rest corner (couch, bean bag, coffee, cat bed) | Relaxing: coffee, stretch, nap, chat — a living break space |
+| **Moving** | Walk-cycle between stations: desk ↔ test bench ↔ pinboard/phone ↔ door ↔ break room | Carrying paper/a parcel, walking with purpose — the flow of the studio in motion |
+
+Moving around is how the studio "shows its work": going from the right station to the
+right station makes the pipeline readable without a dashboard.
 
 Dynamic visuals are the point at every level: idle bob, walk-cycles between stations,
 parcels arcing out the door, thought bubbles popping, coins jumping, day/night tint,
@@ -84,6 +99,16 @@ The screen/board in the room is the **gamified picture of what the AI is making*
 the dev-agent works, the real artifact (site/app/game) takes shape visually — a toy
 version of the page/app assembling, icons popping for features/test checks, a parcel
 when it ships — driven by the real artifact/review state, not a rigged animation.
+
+### The in-world monitor is the product viewer
+
+The PC monitor on the agent's desk is clickable. Clicking it opens a popup showing the
+**real product** — the existing sandboxed preview iframe, never a fabricated mock —
+which the player can **resize and expand to fullscreen** and drop back to the stage.
+During development the monitor can show sample visuals/states of the artifact as work
+progresses (the page or app growing, real intermediate states), and after approval it
+shows the final checked product. Preview isolation stays exactly as in the handoff
+(no same-origin access, no network, no extra permissions).
 
 ## The management drawer (submenu)
 
@@ -117,7 +142,8 @@ week/milestone arc) and a small, legible dashboard.
 | Offer | Pick one of three brief cards (or reroll / custom) | Phone/desk notification pops; cards spring in |
 | Brief | Agree scope, deadline, fee; commit the trade-off | Brief stamp; agent reads it with a little head-bob |
 | Allocate | Decide where the effort goes — features vs QA vs speed — with real cost to time/risk | Sliders/choices with a preview; agent leans in |
-| Produce | Start work, watch, adjust allocation, pause/1×/4× | Agent types, thought bubbles pop, progress meter fills, day/night sweeps |
+| Produce | Start work, watch, adjust allocation, pause/1×/4× | Agent types, thought bubbles pop, progress meter fills, day/night sweeps; click the monitor for the resizable/fullscreen real preview |
+| Alternatives | Compare two distinct directions — A and B — with real previews, and pick one (or ask for changes) | Two candidate previews sit side by side on the monitor; the pick pops, the other tucks away |
 | Ship | Decide whether it's ready (or risk the deadline); deliver | Parcel packs; agent tosses it; client replies in a bubble |
 | Review | Read the score and the fictional critics' comments | Stamps/dice roll settle, confetti or a rain cloud |
 | Cash in | Collect the fee; see the ledger move | Coins arc into the jar with ticks; cash number bumps |
@@ -146,10 +172,12 @@ repeatable.
    commit. No deal is a free "yes".
 4. **Start the work.** The agent starts typing; bubbles with icons pop above the
    desk; a progress thing fills; the clock runs with pause/1×/4×. You can change
-   allocation mid-job or let it run.
-5. **Ship it.** Pack the parcel and lob it out the door. Review stamps roll and land
-   with a score and two funny fictional critics' lines. Coins burst, arc and plink
-   into the jar; the client reacts in a speech bubble.
+   allocation mid-job or let it run. Click the in-world monitor to pop open the real
+   product preview (resizable, fullscreen) and sample visuals as it takes shape.
+5. **Ship it.** If the dev offers **A and B alternatives**, compare the two distinct
+   real previews and pick one. Then pack the parcel and lob it out the door. Review
+   stamps roll and land with a score and two funny fictional critics' lines. Coins
+   burst, arc and plink into the jar; the client reacts in a speech bubble.
 6. **Spend and grow the room.** Open the toy catalogue: a plant, string lights, a
    better chair, a second monitor, a cat that starts napping in its bed. The thing
    drops in with a wobble and stays in the save. Save toward a bigger office —
@@ -239,12 +267,16 @@ branches open (HS-056/065/066). Do not fake a city before the first building is 
 1. **Always-visible Three.js toy room** (station/building view of the sole bedroom
    studio) — desk, monitor, chair, window with sky, door, bed, rug, lamp, cash jar;
    soft warm lighting, drifting window clouds, day/night tint.
-2. **One autonomous agent at the desk** — procedural character, pinned by ID: idle
-   bob, typing, thought-bubble pops, stretch, cheer, slump/sleep. Driven by the sim's
-   work state; no player movement controls.
-3. **Contextual in-world popups** — the phone/desk opens chunky offer cards; brief
-   popup with scope/deadline/fee; the one allocation decision with its trade-off
-   preview; time controls (pause/1×/4×) overlapping the stage.
+2. **One autonomous agent with states and stations** — procedural character, pinned
+   by ID: working at their desk (typing, thought-bubble pops), waiting/on hold at a
+   desk with a hold cue, relaxing in a break-room corner when not working, and moving
+   between station spots (desk ↔ test bench ↔ door ↔ break spot), plus stretch,
+   cheer, slump/sleep. Driven by the sim's work state; no player movement controls.
+3. **Contextual in-world popups + monitor viewer** — the phone/desk opens chunky offer
+   cards; brief popup with scope/deadline/fee; the one allocation decision with its
+   trade-off preview; time controls (pause/1×/4×) overlapping the stage; clicking the
+   in-world PC monitor opens the real product preview (sandboxed iframe) in a popup
+   that resizes and goes fullscreen, with sample visuals during work.
 4. **A minimal management drawer** — the submenu shell with **Board, Decisions, Work
    and Settings** (the ones the slice needs). Inbox/Voice come later. Same data the
    sim already holds; the stage remains the default screen.
@@ -259,6 +291,9 @@ branches open (HS-056/065/066). Do not fake a city before the first building is 
    soon" or a stored upgrade).
 8. **Kept sim contracts** — the M1 path (accept, work days, review, deliver once,
    ZIP export, reload, portfolio) still works and is tested alongside the stage.
+9. **A/B alternatives** — the dev-agent can offer two distinct candidate directions
+   (A and B) with real previews; the player picks one to take forward; both are real
+   candidates, not cosmetic sliders.
 
 ## Not in this slice
 
@@ -279,9 +314,11 @@ branches open (HS-056/065/066). Do not fake a city before the first building is 
   default release" and "for a 3D skin..." language is superseded by "3D is the core
   premise"; update the handoff text when this direction is committed.
 - `docs/progress.md`: record this direction change and the Q1 decision.
-- New board cards (added as HS-108–HS-115): tycoon stage renderer (Three.js room),
-  autonomous agent animation, contextual in-world popups + offer/brief UI, production
-  allocation decision, management drawer shell, review/coin feedback juice + sound
-  pass, visible room growth prop/unlock, stage-equivalence test across renderers.
+- New board cards (added as HS-108–HS-117): tycoon stage renderer (Three.js room),
+  autonomous agent animation + states/stations, contextual in-world popups +
+  offer/brief UI, production allocation decision, management drawer shell,
+  review/coin feedback juice + sound pass, visible room growth prop/unlock, stage-
+  equivalence test across renderers, clickable in-world monitor product viewer
+  (resizable/fullscreen), distinct A/B alternatives pick.
 - Existing open cards HS-073/074/075 (idea system/packs) still stand; they are
   adjacent and not replaced by the stage slice.

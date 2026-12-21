@@ -1919,8 +1919,8 @@
     "depends": [
       "HS-108"
     ],
-    "work": "Procedural founder/dev agent character pinned by staff ID at the workstation. Autonomous animation states driven only by the simulation: idle bob, typing, thought bubbles, stretch, cheer, slump/sleep.",
-    "accept": "Animation state derives solely from the read-only Scene activity/state; identity stays stable across assignments; reduced-motion alternative; no input moves or controls the character; the founder reads as the dev-agent.",
+    "work": "Procedural founder/dev agent pinned by staff ID. Autonomous states driven only by the simulation: working at the correct station (typing, thought bubbles), waiting/on hold at a desk with a clear hold cue, not-working relaxing in the break room/rest corner, and moving between stations (desk <> test bench <> pinboard/phone <> door <> break room), plus stretch/cheer/slump/sleep.",
+    "accept": "Animation state derives solely from the read-only Scene activity/state (working at desk, waiting/on hold at desk, relaxing in break room, moving station to station); identity stable across assignments; reduced-motion alternative; no input moves or controls the character; founder reads as the dev-agent.",
     "area": "apps/game/src/renderers",
     "status": "Backlog",
     "starter": "Planned",
@@ -2026,5 +2026,41 @@
     "status": "Backlog",
     "starter": "Planned",
     "order": 115
+  },
+  {
+    "id": "HS-116",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "UI",
+    "title": "Make the in-world monitor a clickable product viewer",
+    "depends": [
+      "HS-108",
+      "HS-110",
+      "HS-014"
+    ],
+    "work": "Clicking the in-world PC monitor opens a popup showing the real artifact preview (existing sandboxed iframe) that can be resized and expanded to fullscreen; shows sample visuals/states of the artifact as work progresses and the final checked product after approval/delivery. Preview isolation stays per HS-014.",
+    "accept": "Monitor click opens a popup preview of the actual artifact version; the popup resizes and goes fullscreen and returns to the stage; preview stays sandboxed (no parent access/network) and never fabricates content; sample progress visuals derive from real artifact state; keyboard/mobile operable.",
+    "area": "apps/game/src/lib + apps/game/src/renderers",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 116
+  },
+  {
+    "id": "HS-117",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Offer distinct A/B alternatives and let the player pick one",
+    "depends": [
+      "HS-108",
+      "HS-110",
+      "HS-111"
+    ],
+    "work": "At a decision point the dev-agent can offer two distinct candidate directions (A and B) with visibly different real results (layout/features/style focus), each previewable on the monitor; the player picks one to take forward or asks for changes. Both are real candidate artifacts, not cosmetic sliders.",
+    "accept": "A and B are materially distinct and each maps to real candidate artifacts; picking one commits that candidate to the active project deterministically; the other stays available with the project; no both-ship exploit; replay identical for the same choices; starter/local baseline (approved AI variants later), no provider call without approval.",
+    "area": "packages/core/src + apps/game/src/lib",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 117
   }
 ]
