@@ -4,7 +4,17 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
-Next card is HS-005. Use the fields below for each entry.
+Next card is HS-006. Use the fields below for each entry.
+
+## HS-005 · Build deterministic action reducer and seeded RNG — Done
+
+- Files: `packages/core/src/rng.ts`, `packages/core/src/game.ts`, `tests/reducer.test.ts`.
+- Seeded RNG: `normalizeSeed`/`normalizeRngState` validate unsigned 32-bit values; `nextRng` is a deterministic LCG step with stable test vector (seed 42 → 1083814273); `newGame(seed)` stores both `seed` and `rngState`; `nextRandom(state)` returns a new state and normalized value without mutating the input. `ideas()` uses the same RNG step and seed validation.
+- Reducer and actions: `newGame`/`initial`, pure `advanceDay(state)`, `reduce(state, action, catalog)` returning `{ok:true,state}` or `{ok:false,state,error:{code,message}}`, and throwing `step` wrapper kept for the UI/existing callers. Actions (`pick`, `day`, `deliver`) are strictly validated (shape, extra fields, non-empty IDs, version type/blank, catalog and state preconditions). Accepted actions consume one deterministic RNG step; rejected actions return the original state object, consume no RNG, and leave the snapshot identical. `replay(seed, actions, catalog)` and canonical stable-key `snapshot(state)` support deterministic byte comparisons.
+- Acceptance proof (4 new tests, 35 total pass): `newGame` shape and seed/RNG validation; same seed/action sequence replayed twice yields byte-equivalent snapshot (`Buffer.from(snapshot(...))` equal) and exact expected JSON bytes, with different seed differing; invalid actions (unknown/duplicate/active/completed pick, early/wrong/blank/duplicate delivery, missing pack, malformed payloads and extra fields) leave state snapshots and RNG unchanged; `advanceDay` purity and parity with the `day` action.
+- Commands/outcomes: `npm run format:check` passes; `npm run check` exit 0; `npm test` 35/35 pass; `npm run build` exit 0; `tests/smoke.py` exit 0 (`Browser + four exports passed`).
+- Remaining limitation: actions only advance the RNG cursor; no gameplay event currently draws random effects (future briefs, demand and events will use the stored stream). Save/persistence wiring for `rngState` lands with HS-006; contracts already validate `rngState`.
+- Next card: HS-006.
 
 ## HS-072 · Separate visual state, themes and renderer lifecycle — Done
 

@@ -107,7 +107,7 @@
     "work": "Pure domain package with NewGame, AdvanceDay and validated actions. RNG state stored.",
     "accept": "Same seed/action sequence produces byte-equivalent domain snapshot. invalid action leaves state unchanged.",
     "area": "packages/core",
-    "status": "Backlog",
+    "status": "Done",
     "starter": "Partial",
     "order": 7
   },
