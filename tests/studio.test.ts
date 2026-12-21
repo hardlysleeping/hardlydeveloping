@@ -402,12 +402,32 @@ test("studio repository persists actions, reload, artifact link and no duplicate
     assert.equal(await db.versions.count(), 0);
     assert.equal((await repo.getSave("save_main"))?.revision, 4);
 
+    const other = artifactVersionInput({
+      id: "ver_cafe-1-2",
+      artifactId: fixture.artifact.id,
+      provenance: fixture.version.provenance,
+      files: starterForOffer(cafe, "B"),
+    });
+    await assert.rejects(
+      () =>
+        repo.attachArtifact(
+          "save_main",
+          fixture.artifact,
+          fixture.version,
+          fixture.action,
+          offers,
+          fixture.version,
+        ),
+      /distinct alternative/,
+    );
+    assert.equal(await db.versions.count(), 0);
     const attached = await repo.attachArtifact(
       "save_main",
       fixture.artifact,
       fixture.version,
       fixture.action,
       offers,
+      other,
     );
     assert.equal(attached.revision, 5);
     assert.equal(
@@ -433,11 +453,23 @@ test("studio repository persists actions, reload, artifact link and no duplicate
       fixture.version.id,
     );
     assert.equal(reloaded.actions.length, 5);
+    assert.equal((await db.versions.get(other.id))?.digest, other.digest);
+    assert.equal(
+      studioSnapshot(replayStudio(42, reloaded.actions, offers)),
+      studioSnapshot(reloaded.studio),
+    );
 
     await repo.applyAction(
       "save_main",
       { type: "approve_review", projectId },
       offers,
+    );
+    await assert.rejects(() =>
+      repo.applyAction(
+        "save_main",
+        { type: "deliver", projectId, versionId: other.id },
+        offers,
+      ),
     );
     await repo.applyAction(
       "save_main",

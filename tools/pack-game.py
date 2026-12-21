@@ -1,0 +1,41 @@
+"""Bundle the built game and loopback server without including credentials or saves."""
+from pathlib import Path
+from subprocess import run
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile
+
+root = Path(__file__).resolve().parents[1]
+dist = root / "apps/game/dist"
+out = root / "output/HardlyDeveloping.zip"
+out.parent.mkdir(exist_ok=True)
+with TemporaryDirectory() as tmp:
+    server = Path(tmp) / "play.mjs"
+    run([str(root / "node_modules/.bin/rolldown"), "apps/gateway/src/play.ts",
+         "--platform", "node", "--format", "esm", "--file", str(server)], cwd=root, check=True)
+    with ZipFile(out, "w", ZIP_DEFLATED) as archive:
+        archive.write(server, "play.mjs")
+        archive.write(dist / "index.html", "apps/game/dist/index.html")
+        for path in (dist / "_astro").iterdir():
+            if path.suffix in {".js", ".css"}:
+                archive.write(path, path.relative_to(root))
+        for name in ["astro", "@astrojs/svelte", "svelte", "three", "fflate", "dexie"]:
+            for path in (root / "node_modules" / name).glob("LICENSE*"):
+                archive.write(path, "licenses/" + name + "/" + path.name)
+        archive.writestr("PLAY.txt", """HardlyDeveloping — First Portfolio
+
+Extract this folder. In a terminal here, run node play.mjs with Node.js 24.
+Open http://127.0.0.1:4317 in a modern browser. No npm install is needed.
+Keep the terminal open while playing. Press Ctrl+C to stop.
+
+Choose a client on the phone. Pick your pace and advance days on the pinboard.
+Try both designs on the monitor, review one, approve and deliver. Ship all four
+different briefs to finish. Your portfolio lives in this browser at this address.
+Download ZIPs before clearing browser data.
+
+Optional AI uses the server's DEEPSEEK_API_KEY environment variable.
+Set it before starting the server. Never paste your key into a project.
+The DeepSeek control at review requests one paid design only on approval.
+The price is unknown. Cancellation may still incur charges.
+This server is for private local use. Do not publish or forward its port.
+""")
+print(out)

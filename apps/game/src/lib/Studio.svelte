@@ -3,6 +3,14 @@
   import { base } from "../../../../extensions/base/index.ts";
   import { market } from "../../../../extensions/weekend-market/index.ts";
   import { studioOffers } from "../../../../extensions/base/offers.ts";
+  import Campaign from "./Campaign.svelte";
+  import { campaign } from "./campaign.ts";
+  import {
+    productFiles,
+    directions,
+    parseDesign,
+    type Design,
+  } from "../../../../packages/artifacts/src/directions.ts";
   import ManagementDrawer from "./ManagementDrawer.svelte";
   import type { PackInput } from "./drawer.ts";
   import {
@@ -44,10 +52,7 @@
     artifactInput,
     artifactVersionInput,
   } from "../../../../packages/artifacts/src/manifest.ts";
-  import {
-    checkStarterFiles,
-    starterForOffer,
-  } from "../../../../packages/artifacts/src/starter.ts";
+  import { checkStarterFiles } from "../../../../packages/artifacts/src/starter.ts";
   import { portablePackage } from "../../../../packages/artifacts/src/export.ts";
   import {
     buildPreviewDocument,
@@ -169,22 +174,188 @@
   const workPopup = $derived(
     studio && popup && popup.id === "work" ? buildWorkPopup(studio) : null,
   );
+  const run = $derived(campaign(studio ?? fallbackState, offers));
+  let results = $state<ReturnType<typeof Campaign>>();
+  let direction = $state<"A" | "B">("A");
+  let alternate = $state.raw<ArtifactVersionRecord | null>(null);
+  let comparing = $state(false);
+  let session = $state("");
+  let request = $state.raw<AbortController | null>(null);
+  let design = $state.raw<{
+    direction: "A" | "B";
+    design: Design;
+    id: string;
+    model: string;
+  } | null>(null);
+  let designStatus = $state("");
+  let archive = $state<HTMLDialogElement>();
+  let entries = $state.raw<
+    { id: string; title: string; source: string; chosen: boolean }[]
+  >([]);
+  async function openArchive() {
+    if (!portfolio || !db) return;
+    try {
+      const versions = await portfolio.listVersions();
+      const records = new Map(
+        (await db.artifacts.toArray()).map((item) => [item.id, item]),
+      );
+      entries = versions.map((v) => ({
+        id: v.id,
+        title: records.get(v.artifactId)?.title ?? v.artifactId,
+        source: v.provenance.source,
+        chosen: records.get(v.artifactId)?.latestVersionId === v.id,
+      }));
+      archive?.showModal();
+    } catch (reason) {
+      error = describeError(reason);
+    }
+  }
+
+  function saveDraft() {
+    if (!project) return;
+    const key = "hd.design." + saveId + "." + project.id;
+    try {
+      if (design) localStorage.setItem(key, JSON.stringify(design));
+      else localStorage.removeItem(key);
+    } catch {
+      designStatus =
+        "Browser storage unavailable. Review this design before reloading.";
+    }
+  }
+
+  function restoreDraft() {
+    if (!project || project.status !== "review" || versionId) return;
+    try {
+      const raw = JSON.parse(
+        localStorage.getItem("hd.design." + saveId + "." + project.id) ??
+          "null",
+      );
+      if (
+        !raw ||
+        !["A", "B"].includes(raw.direction) ||
+        raw.model !== "deepseek-flash" ||
+        !/^job_[a-f0-9-]{36}$/.test(raw.id)
+      )
+        return;
+      design = {
+        direction: raw.direction,
+        model: raw.model,
+        id: raw.id,
+        design: parseDesign(raw.design, project.kind),
+      };
+      direction = raw.direction;
+      designStatus =
+        "Recovered design " + direction + " · " + design.design.feature;
+    } catch {
+      designStatus = "Saved draft unavailable. Both starters are available.";
+    }
+  }
+
+  const viewerVersion = $derived(
+    viewing && comparing && alternate?.artifactId === currentVersion?.artifactId
+      ? alternate
+      : currentVersion,
+  );
   const previewDoc = $derived.by(() => {
     try {
-      if (currentVersion) return buildPreviewDocument(currentVersion.files);
+      if (viewerVersion) return buildPreviewDocument(viewerVersion.files);
       if (!viewing || !project || versionId || project.status === "cancelled")
         return "";
       const offer = offerById.get(project.briefId);
       if (!offer) return "";
       return buildPreviewDocument(
-        starterForOffer({
-          ...offer,
-          optionalFeatures: project.optionalFeatures,
-        }),
+        productFiles(
+          { ...offer, optionalFeatures: project.optionalFeatures },
+          direction,
+          design?.direction === direction ? design.design : undefined,
+        ),
       );
     } catch {
       return "";
     }
+  });
+
+  function resetChoice() {
+    request?.abort();
+    request = null;
+    design = null;
+    designStatus = "";
+    direction = "A";
+    alternate = null;
+    comparing = false;
+  }
+
+  async function generateDesign() {
+    if (!session || !project || request || versionId || design || busy) return;
+    const controller = new AbortController();
+    request = controller;
+    const id = "job_" + crypto.randomUUID();
+    const target = project.id;
+    const choice = direction;
+    designStatus = "DeepSeek is designing your product…";
+    try {
+      const response = await fetch("/api/design", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Studio-Session": session,
+        },
+        body: JSON.stringify({
+          id,
+          briefId: project.briefId,
+          direction: choice,
+          approve: true,
+        }),
+        signal: controller.signal,
+      });
+      if (!response.ok)
+        throw Error(
+          response.status === 429
+            ? "Request limit reached."
+            : "No usable design returned.",
+        );
+      const result = await response.json();
+      if (
+        controller.signal.aborted ||
+        project?.id !== target ||
+        versionId ||
+        result.id !== id
+      )
+        return;
+      const value = parseDesign(result.design, project.kind);
+      design = { direction: choice, design: value, id, model: result.model };
+      designStatus = `Design ${choice} · ${value.feature} · ${result.tokens ?? "unknown"} tokens. Try it before review.`;
+      saveDraft();
+    } catch (e) {
+      if (request === controller)
+        designStatus = controller.signal.aborted
+          ? "Cancelled. Provider charges may still apply."
+          : "Design unavailable. Your existing version is safe.";
+    } finally {
+      if (request === controller) request = null;
+    }
+  }
+
+  $effect(() => {
+    const version = currentVersion;
+    if (!version || !portfolio) return;
+    let stale = false;
+    const sibling = version.id.replace(/-(1|2)$/, (_, n) =>
+      n === "1" ? "-2" : "-1",
+    );
+    if (sibling === version.id) return;
+    void portfolio
+      .getVersion(sibling)
+      .then((other) => {
+        if (!stale)
+          alternate = other?.artifactId === version.artifactId ? other : null;
+      })
+      .catch(() => {
+        if (!stale) alternate = null;
+      });
+    return () => {
+      stale = true;
+    };
   });
   const activeDeveloping = $derived(
     active !== null && active.status === "developing",
@@ -317,6 +488,7 @@
   });
 
   onDestroy(() => {
+    request?.abort();
     clearTimeout(momentTimer);
     for (const timer of cueTimers) clearTimeout(timer);
     cueTimers = [];
@@ -362,6 +534,9 @@
   });
 
   onMount(() => {
+    session =
+      document.querySelector<HTMLMetaElement>('meta[name="studio-session"]')
+        ?.content ?? "";
     let cancelled = false;
     const onVisibility = () => {
       if (
@@ -392,6 +567,7 @@
           version: pack.version,
           stateVersion: pack.stateVersion,
         }));
+        restoreDraft();
         initialized = true;
       } catch (reason) {
         loadError = reason instanceof Error ? reason.message : String(reason);
@@ -437,7 +613,8 @@
 
   function handleDrawerStarter(projectId: string) {
     if (project?.id !== projectId) return;
-    void createStarterAndReview();
+    closeDrawer();
+    openPopup({ id: "work" }, drawerTrigger);
   }
 
   function focusPopup() {
@@ -473,7 +650,7 @@
   }
 
   function handleWindowKeydown(event: KeyboardEvent) {
-    if (event.key !== "Escape") return;
+    if (viewer?.open || event.key !== "Escape") return;
     if (drawerOpen || !popup) return;
     event.preventDefault();
     closePopup();
@@ -512,9 +689,24 @@
     }
     try {
       const snapshot = await studioRepo.applyAction(saveId, action, offers);
+      const won =
+        action.type === "deliver" &&
+        !run.complete &&
+        campaign(snapshot.studio, offers).complete;
+      if (
+        action.type === "accept_contract" ||
+        action.type === "cancel_contract"
+      )
+        resetChoice();
       showMoment(studio, snapshot.studio, action);
       studio = snapshot.studio;
       revision = snapshot.revision;
+      if (won) {
+        closePopup();
+        drawerOpen = false;
+        await tick();
+        results?.show();
+      }
       return true;
     } catch (reason) {
       error = describeError(reason);
@@ -554,7 +746,7 @@
     const state = studio;
     const repo = studioRepo;
     const target = project;
-    if (!state || !repo || !target || busy) return;
+    if (!state || !repo || !target || busy || request) return;
     if (target.status !== "review" || target.artifactId) return;
     const offer = offerById.get(target.briefId);
     if (!offer) {
@@ -569,7 +761,12 @@
         ...offer,
         optionalFeatures: target.optionalFeatures,
       };
-      const files = starterForOffer(scoped);
+      const chosen = direction;
+      const files = productFiles(
+        scoped,
+        chosen,
+        design?.direction === chosen ? design.design : undefined,
+      );
       const testIds = [
         ...target.requiredTestIds,
         ...target.optionalFeatures.map((feature) => feature.testId),
@@ -577,7 +774,8 @@
       const checks = checkStarterFiles(files, testIds);
       const seq = target.id.replace(/^prj_/, "");
       const artifactId = `art_${saveId}_${seq}`;
-      const versionId = `ver_${saveId}_${seq}-1`;
+      const versionBase = `ver_${saveId}_${seq}`;
+      const versionId = versionBase + (chosen === "A" ? "-1" : "-2");
       const artifact = artifactInput({
         id: artifactId,
         title: target.title,
@@ -585,25 +783,33 @@
         createdAtDay: target.acceptedDay,
         ownerSaveId: saveId,
       });
-      const version = artifactVersionInput({
-        id: versionId,
-        artifactId,
-        parentVersionId: null,
-        files,
-        provenance: {
-          source: "starter",
-          recipeId: target.briefId,
-          recipeVersion: "1.0.0",
-          packVersions: {
-            base: "1.0.0",
-            weekend: market.version,
+      const makeVersion = (which: "A" | "B") => {
+        const applied = design?.direction === which ? design : null;
+        return artifactVersionInput({
+          id: versionBase + (which === "A" ? "-1" : "-2"),
+          artifactId,
+          parentVersionId: null,
+          files:
+            which === chosen
+              ? files
+              : productFiles(scoped, which, applied?.design),
+          provenance: {
+            source: applied ? "ai-assisted" : "starter",
+            recipeId: target.briefId,
+            recipeVersion: "1.0.0",
+            packVersions: {
+              base: "1.0.0",
+              weekend: market.version,
+            },
+            model: applied?.model ?? null,
+            jobId: applied?.id ?? null,
           },
-          model: null,
-          jobId: null,
-        },
-        editableFields: ["content.title", "content.group", "content.contact"],
-        evidenceRefs: testIds,
-      });
+          editableFields: ["content.title", "content.group", "content.contact"],
+          evidenceRefs: testIds,
+        });
+      };
+      const version = makeVersion(chosen);
+      const other = makeVersion(chosen === "A" ? "B" : "A");
       const action: StudioAction = {
         type: "attach_artifact",
         projectId: target.id,
@@ -618,11 +824,15 @@
         version,
         action,
         offers,
+        other,
       );
       studio = snapshot.studio;
       revision = snapshot.revision;
       showMoment(state, snapshot.studio, action);
       loadedVersion = version;
+      alternate = other;
+      design = null;
+      saveDraft();
       notice = `Committed ${versionId} for review.`;
     } catch (reason) {
       error = describeError(reason);
@@ -651,9 +861,8 @@
     void runAction(workPopup.cancelAction);
   }
 
-  async function exportZip() {
+  async function exportZip(exportId = versionId) {
     const repo = portfolio;
-    const exportId = versionId;
     if (!repo || !exportId) return;
     error = "";
     notice = "";
@@ -702,6 +911,8 @@
         version: pack.version,
         stateVersion: pack.stateVersion,
       }));
+      resetChoice();
+      selectedOptional = {};
       moment = null;
       loadedVersion = null;
       cancelArmed = false;
@@ -832,6 +1043,7 @@
                 aria-labelledby="monitor-title"
                 onclose={() => {
                   viewing = false;
+                  comparing = false;
                   expanded = false;
                   viewer?.removeAttribute("style");
                 }}
@@ -865,17 +1077,34 @@
                     <p role="status">Loading saved version…</p>
                   {:else}
                     <p class="small" data-testid="monitor-status">
-                      {#if currentVersion}
-                        {project.status === "delivered"
-                          ? "Delivered"
-                          : project.status === "accepted"
-                            ? "Approved"
-                            : "In review"} · {currentVersion.id}
+                      {#if viewerVersion}
+                        {comparing
+                          ? "Unselected alternative"
+                          : project.status === "delivered"
+                            ? "Delivered"
+                            : project.status === "accepted"
+                              ? "Approved"
+                              : "In review"} · {viewerVersion.id}
                       {:else}
-                        Starter · {project.work.spent} / {project.workPoints} work
-                        points · Awaiting checks
+                        {design?.direction === direction
+                          ? "AI-assisted"
+                          : "Starter"} · {project.work.spent} / {project.workPoints}
+                        work points · Awaiting checks
                       {/if}
                     </p>
+                    {#if !currentVersion}
+                      {@render choices()}
+                    {:else if alternate?.artifactId === currentVersion.artifactId}
+                      <button
+                        class="chip"
+                        aria-pressed={comparing}
+                        onclick={() => (comparing = !comparing)}
+                      >
+                        {comparing
+                          ? "Return to selected design"
+                          : "View other design"}
+                      </button>
+                    {/if}
                     <div class="row">
                       <button
                         class="chip"
@@ -1020,6 +1249,43 @@
         </div>
 
         <div class="column">
+          <Campaign
+            bind:this={results}
+            {run}
+            {busy}
+            onrestart={startNewGame}
+            ondownload={(id) => exportZip(id)}
+            onbrief={(id) =>
+              openPopup({ id: "brief", briefId: id }, document.activeElement)}
+          />
+          <button class="ghost" onclick={openArchive}>
+            Portfolio · All saved designs
+          </button>
+          <dialog bind:this={archive} class="archive" aria-label="Portfolio">
+            <header class="popup-head">
+              <h2>Portfolio</h2>
+              <button class="chip" onclick={() => archive?.close()}>
+                Close
+              </button>
+            </header>
+            <p class="muted small">
+              Download either design from any run. Only the reviewed version can
+              ship.
+            </p>
+            {#each entries as entry (entry.id)}
+              <button
+                class="archive-item ghost"
+                onclick={() => exportZip(entry.id)}
+              >
+                <strong>
+                  {entry.title} · {entry.chosen ? "Selected" : "Alternative"} · {entry.source}
+                </strong>
+                <span>{entry.id} · ZIP ↓</span>
+              </button>
+            {:else}
+              <p>Your first pair of designs will appear here after review.</p>
+            {/each}
+          </dialog>
           <section class="card desk-card" aria-label="Next move">
             <small>Next move</small>
             <h2>{stageModel.guide.headline}</h2>
@@ -1149,6 +1415,76 @@
     {/if}
   </div>
 
+  {#snippet choices()}
+    {#if project}
+      <div class="directions" role="group" aria-label="Product direction">
+        {#each ["A", "B"] as choice, i (choice)}
+          <button
+            class="chip"
+            aria-pressed={direction === choice}
+            disabled={busy || !!request}
+            onclick={() => (direction = i === 0 ? "A" : "B")}
+          >
+            {choice} · {directions[project.kind][i]}
+          </button>
+        {/each}
+        {#if !viewing}
+          <button
+            class="chip"
+            onclick={() => {
+              viewing = true;
+              viewer?.showModal();
+            }}
+          >
+            Try on monitor
+          </button>
+        {/if}
+      </div>
+      {#if !viewing}
+        <details class="ai">
+          <summary>
+            DeepSeek · {design
+              ? "Design " + design.direction + " ready"
+              : session
+                ? "Design a feature"
+                : "Not configured"}
+          </summary>
+          {#if session || design}
+            {#if session}<p class="small">
+                Send the public brief, audience and direction {direction} for a tagline,
+                palette and feature choice. One paid request · up to 200 output tokens
+                · price unknown. Uses real API credits.
+              </p>
+              {#if request}
+                <button onclick={() => request?.abort()}>Cancel request</button>
+              {:else}
+                <button disabled={busy || !!design} onclick={generateDesign}>
+                  Approve one paid DeepSeek call
+                </button>
+              {/if}
+            {/if}
+            <p role="status">{designStatus}</p>
+            {#if design}<button
+                class="chip"
+                onclick={() => {
+                  design = null;
+                  designStatus = "";
+                  saveDraft();
+                }}
+              >
+                Discard AI design
+              </button>{/if}
+          {:else}
+            <p class="small">
+              Start the private game server with DEEPSEEK_API_KEY to enable AI.
+              Both starter designs are free.
+            </p>
+          {/if}
+        </details>
+      {/if}
+    {/if}
+  {/snippet}
+
   {#snippet workMeter()}
     {#if project}
       {@const percent = Math.floor(
@@ -1269,6 +1605,9 @@
                   <div>
                     <small>{card.kindLabel} · {card.deadlineLabel}</small>
                     <h3>{card.title}</h3>
+                    {#if run.jobs.some((job) => job.id === card.briefId && job.version)}<small>
+                        ✓ Shipped · Replay
+                      </small>{/if}
                   </div>
                   <span class="badge">{card.workDaysLabel}</span>
                 </div>
@@ -1632,10 +1971,16 @@
                 </p>
               {:else if current.status === "review"}
                 {#if !current.artifactId}
+                  <h3>Pick a direction</h3>
+                  <p class="muted small">
+                    Try both versions. Review locks your pick and saves the
+                    other on the monitor.
+                  </p>
+                  {@render choices()}
                   <div class="actions">
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !!request}
                       onclick={createStarterAndReview}
                     >
                       Create starter &amp; review
@@ -1700,6 +2045,9 @@
               {:else if current.status === "delivered"}
                 <div class="review-block">
                   <h3>Delivered &amp; settled</h3>
+                  <button onclick={() => switchPopup({ id: "offers" })}>
+                    Choose next commission
+                  </button>
                   {#if feedback?.delivery}
                     <div class="receipt">
                       <strong>{feedback.score?.label}</strong>
@@ -1720,7 +2068,13 @@
               <section class="card preview-card" data-testid="preview">
                 <div class="section-head">
                   <div>
-                    <small>Sandboxed starter preview</small>
+                    <small>
+                      {currentVersion.provenance.source === "ai-assisted"
+                        ? "AI-assisted"
+                        : "Starter"} · Design {currentVersion.id.endsWith("-2")
+                        ? "B"
+                        : "A"}
+                    </small>
                     <h3>Version {currentVersion.id}</h3>
                   </div>
                   <div class="row" role="group" aria-label="Preview width">
@@ -1807,7 +2161,7 @@
       onclose={closeDrawer}
       onaction={handleDrawerAction}
       onstarter={handleDrawerStarter}
-      onexport={exportZip}
+      onexport={()=>exportZip()}
       onsettings={updateSettings}
       exportLabel={project?.status === "delivered" ? "Download ZIP again" : "Export ZIP"}
     />
@@ -2103,6 +2457,44 @@
     border-radius: var(--radius-control);
     padding: 4px 8px;
     font-size: 12px;
+  }
+  .archive {
+    background: var(--panel);
+    color: var(--panel-fg);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    max-width: min(94vw, 510px);
+    max-height: 84dvh;
+  }
+  .archive::backdrop {
+    background: #111a21b8;
+  }
+  .archive-item {
+    display: grid;
+    gap: 6px;
+    width: 100%;
+    margin-top: 10px;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .archive-item span {
+    font-size: 12px;
+  }
+  .directions {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-block: 6px;
+  }
+  .ai {
+    padding: 10px 0;
+  }
+  .ai summary {
+    cursor: pointer;
+    font-weight: 700;
+  }
+  .ai p {
+    margin: 8px 0;
   }
   .viewer {
     width: min(92vw, 960px);

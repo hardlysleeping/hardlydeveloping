@@ -1,8 +1,16 @@
-# HardlyDeveloping • starter and agent handoff
+# HardlyDeveloping • First Portfolio
 
-Open docs/HardlyDeveloping-Handoff-v2.md for the full specification and docs/HardlyDeveloping-Board-v2.html in a browser for the 107-card delivery board. The board is standalone. Use Save JSON to preserve status and Export CSV to import into another tracker. To synchronize a board export back into this checkout, review the downloaded JSON and copy its statuses into docs/board.json by stable ID. Opening the HTML does not write to the repo.
+Open docs/HardlyDeveloping-Handoff-v2.md for the full specification and docs/HardlyDeveloping-Board-v2.html in a browser for the 117-card delivery board. The board is standalone. Use Save JSON to preserve status and Export CSV to import into another tracker. To synchronize a board export back into this checkout, review the downloaded JSON and copy its statuses into docs/board.json by stable ID. Opening the HTML does not write to the repo.
 
-## Run the baseline
+## Play the campaign
+
+Ship one product for each of four different clients. Choose a pace, advance days and try directions A and B on the monitor. Review locks the chosen product. Approve and deliver to receive the actual balance. Earn extra stars for reaching the combined fee target and averaging 90% quality. After the ending you can keep playing, download your portfolio or start a new run.
+
+With Node.js 24, run `npm ci`, `npm run build` and `npm run play`. Open http://127.0.0.1:4317. Run `python3 tools/pack-game.py` after building to make a standalone ZIP with a Node 24 launcher and no install step.
+
+For optional AI, provide `DEEPSEEK_API_KEY` in the private server environment before launch. The review panel offers one paid DeepSeek Flash request for a tagline, palette and feature chosen from tested first-party modules. The key stays on the server. The model receives the catalog title, need, audience, direction and available features. Each approval authorizes a single request with up to 200 output tokens. Pricing is unknown in the game. Cancellation may still incur charges. Never expose this loopback pilot publicly. The regular static build works without a key.
+
+## Development and verification
 
 Node 24, npm, a modern browser. From this directory run
 
@@ -40,11 +48,9 @@ python3 tests/smoke.py
 The studio offers four hand-authored commissions, workday progression with
 explicit day/week controls and pauses, a single-settlement cash ledger, sandboxed starter
 review, immutable artifact versions, and independent static ZIP exports. The
-smoke test covers mobile and desktop layouts, export, and reload. There is no
-user-facing model integration or secure execution worker yet; exported starters
-only use their own local storage where relevant.
+smoke test covers mobile and desktop layouts, export, and reload. Run `python3 tests/campaign.py` to play all four jobs with a mocked local gateway. No real credits are used.
 
-## Optional paid pilot
+## Separate command-line generation pilot
 
 Only run after approving real API usage. Set DEEPSEEK_API_KEY in the local process environment, never in frontend files. DEEPSEEK_MODEL optionally overrides deepseek-flash. Each command below issues one real call. Pick one command, not all three, for a first test.
 

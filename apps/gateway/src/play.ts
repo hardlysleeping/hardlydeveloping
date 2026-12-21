@@ -1,0 +1,181 @@
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { studioOffers } from "../../../extensions/base/offers.ts";
+import {
+  enhancements,
+  parseDesign,
+} from "../../../packages/artifacts/src/directions.ts";
+
+export function playServer(key = "", send: typeof fetch = fetch) {
+  const session = randomUUID();
+  const model = "deepseek-flash";
+  const seen = new Set<string>();
+  let active = false;
+  let nextAllowed = 0;
+  const server = createServer(async (req, res) => {
+    const address = server.address();
+    const origin =
+      address && typeof address !== "string"
+        ? "http://127.0.0.1:" + address.port
+        : "";
+    const reply = (status: number, value: unknown) => {
+      res.writeHead(status, { "Content-Type": "application/json" });
+      res.end(JSON.stringify(value));
+    };
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (!origin || req.headers.host !== origin.slice(7))
+      return reply(403, { error: "Local access only" });
+    const path = req.url?.split("?")[0] ?? "";
+    if (
+      req.method === "GET" &&
+      (path === "/" || /^\/_astro\/[a-zA-Z0-9_.-]+\.(js|css)$/.test(path))
+    ) {
+      try {
+        const html = path === "/";
+        const body = await readFile(
+          "apps/game/dist" + (html ? "/index.html" : path),
+          "utf8",
+        );
+        res.setHeader(
+          "Content-Type",
+          (html
+            ? "text/html"
+            : path.endsWith(".js")
+              ? "text/javascript"
+              : "text/css") + "; charset=utf-8",
+        );
+        res.end(
+          html && key
+            ? body.replace(
+                "</head>",
+                '<meta name="studio-session" content="' + session + '"></head>',
+              )
+            : body,
+        );
+      } catch {
+        reply(404, { error: "Build the game first" });
+      }
+      return;
+    }
+    if (path !== "/api/design" || req.method !== "POST") return reply(404, {});
+    if (
+      !key ||
+      req.headers.origin !== origin ||
+      req.headers["x-studio-session"] !== session ||
+      req.headers["content-type"] !== "application/json"
+    )
+      return reply(403, { error: "Private studio session required" });
+    const chunks: Buffer[] = [];
+    let size = 0;
+    try {
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 1024) return reply(413, {});
+        chunks.push(chunk);
+      }
+      const data = JSON.parse(Buffer.concat(chunks).toString());
+      const offer = studioOffers().find((o) => o.briefId === data.briefId);
+      if (
+        !offer ||
+        data.approve !== true ||
+        typeof data.id !== "string" ||
+        !/^job_[a-f0-9-]{36}$/.test(data.id) ||
+        !["A", "B"].includes(data.direction) ||
+        Object.keys(data).length !== 4
+      )
+        return reply(400, {});
+      if (seen.has(data.id)) return reply(409, {});
+      if (active || Date.now() < nextAllowed || seen.size >= 20)
+        return reply(429, {});
+      seen.add(data.id);
+      active = true;
+      nextAllowed = Date.now() + 3000;
+      const cancelled = new AbortController();
+      res.on("close", () => cancelled.abort());
+      try {
+        const upstream = await send(
+          "https://api.deepseek.com/chat/completions",
+          {
+            method: "POST",
+            redirect: "error",
+            signal: AbortSignal.any([
+              cancelled.signal,
+              AbortSignal.timeout(30000),
+            ]),
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: "Bearer " + key,
+            },
+            body: JSON.stringify({
+              model,
+              max_tokens: 200,
+              thinking: { type: "disabled" },
+              response_format: { type: "json_object" },
+              messages: [
+                {
+                  role: "system",
+                  content:
+                    'Return only JSON {"headline":"...","feature":"...","palette":"..."}. Write a useful short product tagline in plain English, 3 to 72 letters, digits, spaces and simple punctuation. Choose one of the listed features and one palette from orchid, ocean, citrus. No code.',
+                },
+                {
+                  role: "user",
+                  content: JSON.stringify({
+                    title: offer.title,
+                    need: offer.need,
+                    audience: offer.audience,
+                    direction: data.direction,
+                    features: enhancements[offer.kind],
+                  }),
+                },
+              ],
+            }),
+          },
+        );
+        if (!upstream.ok || !upstream.body) throw Error();
+        const reader = upstream.body.getReader();
+        let bytes = 0;
+        const parts: Uint8Array[] = [];
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.byteLength;
+          if (bytes > 32768) {
+            await reader.cancel();
+            throw Error();
+          }
+          parts.push(value);
+        }
+        const result = JSON.parse(Buffer.concat(parts).toString());
+        const choice = result.choices?.[0];
+        if (choice?.finish_reason !== "stop") throw Error();
+        const design = parseDesign(
+          JSON.parse(choice.message.content),
+          offer.kind,
+        );
+        const tokens = result.usage?.total_tokens;
+        reply(200, {
+          id: data.id,
+          model,
+          design,
+          tokens: Number.isSafeInteger(tokens) ? tokens : null,
+        });
+      } catch {
+        reply(502, { error: "No usable design returned" });
+      } finally {
+        active = false;
+      }
+    } catch {
+      reply(400, {});
+    }
+  });
+  return server;
+}
+if (import.meta.main) {
+  const port = Number(process.env.PORT || 4317);
+  playServer(process.env.DEEPSEEK_API_KEY).listen(port, "127.0.0.1", () =>
+    console.log("Play HardlyDeveloping at http://127.0.0.1:" + port),
+  );
+}

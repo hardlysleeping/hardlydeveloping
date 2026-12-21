@@ -39,6 +39,7 @@ function serviceSiteFiles(
   briefId: string,
   title: string,
   hours = "Open daily · 7 am – 2 pm",
+  alternate = false,
 ): ArtifactFiles {
   const name = safeName(title);
   const menu = menuFor(briefId, title);
@@ -65,6 +66,7 @@ function serviceSiteFiles(
       <p data-testid="booking">${escapeHtml(config.bookingNote)}</p>
     </header>
     <section class="filters" data-testid="filters" aria-label="Menu filters"></section>
+    ${alternate ? '<button id="sort" type="button" aria-pressed="false">Lowest price first</button>' : ""}
     <ul data-testid="menu" aria-label="Menu items"></ul>
     <footer>
       <p>Call <a href="${config.phoneHref}" data-testid="contact">${config.phone}</a></p>
@@ -78,9 +80,11 @@ function serviceSiteFiles(
   const js = `const config=${JSON.stringify(config)};
 const filters=document.querySelector('[data-testid="filters"]');
 const list=document.querySelector('[data-testid="menu"]');
+${alternate ? "let selected='All';const sort=document.querySelector('#sort');sort.onclick=()=>{sort.setAttribute('aria-pressed',String(sort.getAttribute('aria-pressed')!=='true'));show(selected)};" : ""}
 function show(group){
   list.replaceChildren();
-  for(const [index,item] of config.menu.entries()){
+  ${alternate ? "selected=group;const items=[...config.menu.entries()];if(sort.getAttribute('aria-pressed')==='true')items.sort((a,b)=>a[1].price-b[1].price);" : ""}
+  for(const [index,item] of ${alternate ? "items" : "config.menu.entries()"}){
     if(group!=='All'&&item.group!==group)continue;
     const li=document.createElement('li');
     li.dataset.editId='menu.item.'+index;
@@ -113,7 +117,7 @@ show('All');
   }).files;
 }
 
-function utilityAppFiles(title: string): ArtifactFiles {
+function utilityAppFiles(title: string, alternate = false): ArtifactFiles {
   const name = safeName(title);
   const key = `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-v1`;
   const html = `<!doctype html>
@@ -137,7 +141,7 @@ function utilityAppFiles(title: string): ArtifactFiles {
     <section class="filters" aria-label="List actions">
       <button type="button" data-testid="clear">Clear completed</button>
     </section>
-    <ul data-testid="list"></ul>
+    ${alternate ? '<section class="lanes"><div><h2>To do</h2><ul data-testid="list"></ul></div><div><h2>Done</h2><ul id="done"></ul></div></section>' : '<ul data-testid="list"></ul>'}
     <p role="status" data-testid="status"></p>
   </main>
   <script src="./app.js" defer></script>
@@ -161,6 +165,7 @@ function save(){
 }
 function draw(){
   list.replaceChildren();
+  ${alternate ? "const done=document.querySelector('#done');done.replaceChildren();" : ""}
   for(const row of rows){
     const li=document.createElement('li');
     const label=document.createElement('label');
@@ -177,7 +182,7 @@ function draw(){
     del.onclick=()=>{rows=rows.filter(x=>x!==row);save()};
     label.append(check,text);
     li.append(label,del);
-    list.append(li);
+    ${alternate ? "(row.done?done:list)" : "list"}.append(li);
   }
 }
 form.onsubmit=e=>{
@@ -197,7 +202,11 @@ draw();
   }).files;
 }
 
-function miniGameFiles(title: string, withTimer: boolean): ArtifactFiles {
+function miniGameFiles(
+  title: string,
+  withTimer: boolean,
+  alternate = false,
+): ArtifactFiles {
   const name = safeName(title);
   const html = `<!doctype html>
 <html lang="en">
@@ -213,6 +222,7 @@ function miniGameFiles(title: string, withTimer: boolean): ArtifactFiles {
     <h1>${escapeHtml(name)}</h1>
     <output aria-live="polite" data-testid="score"></output>
     <p data-testid="timer" hidden></p>
+    ${alternate ? "<p>Pick the glowing beacon. A decoy costs one hit.</p>" : ""}
     <div id="arena"><button id="target" type="button">Hit</button></div>
     <button id="reset" type="button">Restart</button>
   </main>
@@ -224,6 +234,7 @@ function miniGameFiles(title: string, withTimer: boolean): ArtifactFiles {
 const out=document.querySelector('output');
 const timer=document.querySelector('[data-testid="timer"]');
 const withTimer=${withTimer ? "true" : "false"};
+${alternate ? "const decoy=document.createElement('button');decoy.id='decoy';decoy.textContent='Decoy';decoy.onclick=()=>{n=Math.max(0,n-1);update()};t.after(decoy);" : ""}
 let n=0;
 let seconds=30;
 let tick=null;
@@ -232,6 +243,7 @@ function update(){
   t.disabled=n===5;
   t.style.left=(n*37%70)+'%';
   t.style.top=(n*23%70)+'%';
+  ${alternate ? "decoy.hidden=n===5;decoy.style.top=(n*23%70+45)%80+'%';decoy.style.left=(n*37%70+34)%63+'%';" : ""}
 }
 function stop(){if(tick!==null){clearInterval(tick);tick=null}}
 function start(){
@@ -241,7 +253,7 @@ function start(){
   tick=setInterval(()=>{
     seconds-=1;
     timer.textContent='Time: '+seconds+'s';
-    if(seconds<=0){stop();t.disabled=true;out.textContent='Time! '+n+' / 5'}
+    if(seconds<=0){stop();t.disabled=true;${alternate ? "decoy.hidden=true;" : ""}out.textContent='Time! '+n+' / 5'}
   },1000);
 }
 t.onclick=()=>{n++;update();if(n===5)stop()};
@@ -260,7 +272,27 @@ function optionalSelected(offer: StudioOffer, testId: string): boolean {
 }
 
 /** Build the first-party original starter for an offer and its chosen scope. */
-export function starterForOffer(offer: StudioOffer): ArtifactFiles {
+export function starterForOffer(
+  offer: StudioOffer,
+  direction: "A" | "B" = "A",
+): ArtifactFiles {
+  const alternate = direction === "B";
+  const files = buildStarter(offer, alternate);
+  if (!alternate) return files;
+  return validateArtifactFiles({
+    ...files,
+    "style.css":
+      files["style.css"] +
+      `
+body{background:#14203b;color:#f5f2e7}main{max-width:960px}h1{font-family:system-ui;font-size:clamp(32px,7vw,58px)}small,a{color:#83edcc}button{background:#384872;color:white;border-color:#8299c4}button[aria-pressed=true],button:hover,#target{background:#86f2cd;color:#18213a}button:focus-visible,input:focus-visible{outline-color:#ffce6b}
+[data-testid=menu],.lanes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin-top:16px}
+li,.lanes>div{background:#213254;padding:14px;border:1px solid #41567c;border-radius:12px}.lanes li{flex-wrap:wrap;margin-top:8px}.lanes h2{margin:0;font-size:20px}#done li{background:#1c454d}
+#arena{background:radial-gradient(#486088 1px,transparent 2px) 0 0/20px 20px #10182b;border-color:#496895}#target{box-shadow:0 0 20px #86f2cd}#decoy{position:absolute;padding:10px 6px;font-size:14px;border-radius:50%;background:#743a55}
+`,
+  }).files;
+}
+
+function buildStarter(offer: StudioOffer, alternate: boolean): ArtifactFiles {
   if (offer.kind === "site")
     return serviceSiteFiles(
       offer.briefId,
@@ -268,9 +300,14 @@ export function starterForOffer(offer: StudioOffer): ArtifactFiles {
       offer.briefId.includes("bakery")
         ? "Open Sunday · 7 am – 2 pm"
         : undefined,
+      alternate,
     );
-  if (offer.kind === "app") return utilityAppFiles(offer.title);
-  return miniGameFiles(offer.title, optionalSelected(offer, "timer"));
+  if (offer.kind === "app") return utilityAppFiles(offer.title, alternate);
+  return miniGameFiles(
+    offer.title,
+    optionalSelected(offer, "timer"),
+    alternate,
+  );
 }
 
 /** Backwards-compatible Idea starter used by the original demo/tests. */

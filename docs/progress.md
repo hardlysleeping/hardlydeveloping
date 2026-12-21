@@ -4,6 +4,14 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
+## HS-117 · First Portfolio campaign and private DeepSeek design pilot
+
+- Players can switch between two working products on the monitor before review. The site gets price sorting, the app splits open and completed work, and the game adds a decoy. Review saves both versions in one transaction. Only the selected version enters replay, approval and settlement. The global portfolio can export either design after a new run.
+- First Portfolio finishes on the first delivery of each of the four catalog briefs. One star for finishing, one for reaching the combined fee target and one for 90% average quality. Repeat jobs do not inflate the score. Players can keep playing or start over. This is the bedroom campaign, not the later expansion roadmap.
+- The private Node server offers one explicitly approved DeepSeek design request at a time. It sends catalog data and the selected direction. The model returns a tagline, palette and a compatible first-party feature. The game never executes model-authored code. A saved draft can survive reload without a new request. Browser storage is required. The server limits requests to 20 per process, with a three-second cooldown and no automatic retry.
+- Verified Node 24 formatting, types, 139 unit tests, Svelte autofixer, production build, smoke.py and campaign.py. The campaign test exercises all four B designs, mock generation, denied and duplicate calls, draft recovery, retained alternatives, a three-star finish, AI export, restart and eight archived versions. The extracted game ZIP and the running local server both opened four offers in Chromium.
+- No live provider call or real spending. The current server has no key. This pilot is for a trusted local machine only. No local LLM adapter, public authentication, arbitrary AI-generated program execution or production cost accounting. Large lazy Three.js chunk warning remains. HS-019–023 remain open for the full gateway, job and isolation work. Next work is durable guarded model jobs and behavior probes.
+
 ## HS-116 · Product monitor and dynamic studio feedback — Done
 
 - Click the desk monitor to try the real scoped starter during development or the exact saved version after attachment. Phone and desktop widths, drag resize, viewport fullscreen, Escape and focus return share the pinboard sandbox. A late storage read cannot replace the current product. The latest delivery remains selected after shipping multiple commissions.

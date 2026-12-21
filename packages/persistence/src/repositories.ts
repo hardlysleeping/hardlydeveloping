@@ -469,9 +469,22 @@ export class StudioRepository {
     versionInput: ArtifactVersionRecord,
     action: StudioAction,
     offers: readonly StudioOffer[],
+    alternativeInput?: ArtifactVersionRecord,
   ): Promise<StudioSnapshot> {
     const artifact = parseArtifact(artifactInput);
     const version = parseArtifactVersion(versionInput);
+    const alternative =
+      alternativeInput && parseArtifactVersion(alternativeInput);
+    if (alternative) {
+      scanSecrets(alternative, "alternative");
+      if (
+        alternative.artifactId !== artifact.id ||
+        alternative.id === version.id ||
+        alternative.digest === version.digest ||
+        alternative.parentVersionId !== null
+      )
+        throw Error("Expected a distinct alternative for the same artifact");
+    }
     scanSecrets(artifact, "artifact");
     scanSecrets(version, "artifactVersion");
     if (
@@ -501,6 +514,7 @@ export class StudioRepository {
           throw Error(`Version ${version.id} already exists`);
         await this.db.artifacts.add(clone(artifact));
         await this.db.versions.add(clone(version));
+        if (alternative) await this.db.versions.add(clone(alternative));
         await this.db.artifacts.put(
           clone({ ...artifact, latestVersionId: version.id }),
         );
