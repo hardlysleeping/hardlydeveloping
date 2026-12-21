@@ -4,7 +4,17 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
-Next card is HS-007. Use the fields below for each entry.
+Next card is HS-012. Use the fields below for each entry.
+
+## HS-007 · Author initial categories and original starter briefs — Done
+
+- Files: `extensions/base/catalog.ts`, `extensions/base/index.ts` (base pack now derives `ideas` from the catalog), `tests/catalog.test.ts`, `docs/content-catalog.md`.
+- Authored content: three distinct original categories — service site (`service-site`/`site`, base 11 points: hours 2, prices 3, filter 4, optional contact 3), local utility app (`utility-app`/`app`, base 14: add/complete/remove/reload 4 each, optional clear 5), playable mini-game (`mini-game`/`game`, base 16: input 3, score 3, finish 4, restart 4, optional timer 6). Each feature carries an integer work-point cost, an original observable requirement and a stable test ID; each category lists base requirements and local-only constraints. Three original starter briefs (`base.cafe` Early Bird, `base.tasks` Shift Notes, `base.arcade` Beacon Tap) keep the existing titles, clients, audiences, goals, tests, days and fees. All names/text are original; validator rejects external URLs and image asset references, and constraints state no external logos or copied assets.
+- Validation/generation: `validateCatalog` enforces exactly three distinct kinds (site/app/game), unique category/feature/brief/test IDs, positive integer costs, non-empty text, required feature references, at most one optional feature per early brief, promised tests matching required feature tests, a brief per category and no URL/image asset text. `briefScope` computes work points, founder days at 10 points/day and promised tests; `generateEarlyOpportunities` emits one reachable opportunity per category (work points ≤ days × 10) and throws if a category has none.
+- Acceptance proof (5 new tests, 44 total pass): three distinct categories validate with positive feature costs/requirements; starter brief scopes cost 20/30/30 points and fit 2/3/3 founder days while optional features total 3/5/6 points and 3/4/4 days; `generateEarlyOpportunities` deterministically yields three distinct reachable opportunities (Early Bird, Shift Notes, Beacon Tap) and rejects an under-capacity brief; base pack ideas derive from the briefs unchanged and register with the weekend pack; malformed inputs (duplicate kind/feature/test/brief IDs, non-integer/zero/negative costs, blank requirements, mismatched tests, unknown category/required/optional feature, two optional features, missing category/brief, zero fee, external URL/SVG references) are rejected with `CatalogError` paths.
+- Commands/outcomes: `npm run format:check` passes; `npm run check` exit 0; `npm test` 44/44 pass; `npm run build` exit 0; `npm run demo` exit 0; `tests/smoke.py` exit 0 (`Browser + four exports passed`).
+- Remaining limitation: static authored catalog only; seeded combinatorial idea generation, lockable fields/cooldowns/custom briefs (HS-073), contract offers/brief builder (HS-010) and actual service/app/game starter implementations (HS-013/HS-026/HS-027) remain open. Feature points are authored content; the full work formula with polish, QA and module credits lands with later simulation cards.
+- Next card: HS-012.
 
 ## HS-006 · Create local game and global portfolio repositories — Done
 
