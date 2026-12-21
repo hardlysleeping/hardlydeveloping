@@ -25,7 +25,7 @@
     "work": "Document package boundaries, P0 exclusions, ADR for model/preview trust boundary and reference provenance.",
     "accept": "ADRs reviewed. third-party notice ledger created. no unlicensed code or art copied.",
     "area": "apps/game + docs",
-    "status": "Backlog",
+    "status": "Done",
     "starter": "Planned",
     "order": 2
   },

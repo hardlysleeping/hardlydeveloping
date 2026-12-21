@@ -4,7 +4,15 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
-Next card is HS-002. Use the fields below for each entry.
+Next card is HS-004. Use the fields below for each entry.
+
+## HS-002 · Record architecture, scope and licensing decisions — Done
+
+- Written ADRs: `docs/adr/0001-architecture.md` (browser/server split, pure domain, package boundaries, responsive layout contract for mobile + desktop with results alongside the working area, P0 exclusions), `docs/adr/0002-trust-boundary.md` (model approval, untrusted output, isolated preview, no artifact injection into the game document, job/version safety), `docs/adr/0003-provenance.md` (original starter, study-only references, utility and optional asset rules).
+- Third-party ledger: `docs/THIRD_PARTY_NOTICES.md` lists every direct dependency with pinned version and licence and the study-only reference table (nothing copied). Project licence left as an explicit owner decision.
+- Commands/outcomes: docs checked against package-lock direct dependencies (8 direct deps match their licences); no external game code or art present.
+- Remaining limitation: project licence choice belongs to the owner; hosted CI still unrun.
+- Next card: HS-004.
 
 ## HS-001 · Reproduce and lock the Astro starter — Done
 
