@@ -12,6 +12,7 @@
   } from "./settings.ts";
   import {
     activeProject,
+    allocationPreview,
     cashCents,
     currentProject,
     weeklyNetCents,
@@ -103,6 +104,20 @@
   const activeDeveloping = $derived(
     active !== null && active.status === "developing",
   );
+  const sceneAllocation = $derived.by(() => {
+    const state = studio;
+    const running = state ? activeProject(state) : null;
+    if (!state || !running) return null;
+    const preview = allocationPreview(state, running.id);
+    return {
+      id: preview.allocation,
+      label: preview.label,
+      description: preview.description,
+      workPointsPerDay: preview.workPointsPerDay,
+      qualityPercent: Math.round(preview.projectedQualityBps / 100),
+      deadlineRiskLabel: preview.deadlineRiskLabel,
+    };
+  });
   const failedChecks = $derived(
     project?.review
       ? project.review.checks.filter(
@@ -176,7 +191,14 @@
     const current = stageInstance;
     const state = studio;
     if (!current || !sceneMounted || !sceneEl || !state) return;
-    current.render(projectScene(sceneState(state), sceneCatalog(state)));
+    current.render(
+      projectScene(
+        sceneState(state),
+        sceneCatalog(state),
+        undefined,
+        sceneAllocation,
+      ),
+    );
   });
 
   // Load the committed artifact version matching the selected project.

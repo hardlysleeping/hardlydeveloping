@@ -24,6 +24,7 @@ export function createRoomRenderer(options: RoomOptions = {}): Renderer {
   let dayEl: HTMLElement | null = null;
   let cashEl: HTMLElement | null = null;
   let staffEl: HTMLElement | null = null;
+  let allocationEl: HTMLElement | null = null;
   let people: HTMLElement[] = [];
 
   function seat(index: number): HTMLElement {
@@ -73,9 +74,12 @@ export function createRoomRenderer(options: RoomOptions = {}): Renderer {
     attr(cashEl, "data-scene", "cash");
     staffEl = doc.createElement("em");
     attr(staffEl, "data-scene", "staff");
+    allocationEl = doc.createElement("span");
+    attr(allocationEl, "data-scene", "allocation");
     stats.appendChild(dayEl);
     stats.appendChild(cashEl);
     stats.appendChild(staffEl);
+    stats.appendChild(allocationEl);
 
     root.appendChild(windowEl);
     root.appendChild(plant);
@@ -87,16 +91,23 @@ export function createRoomRenderer(options: RoomOptions = {}): Renderer {
   }
 
   function render(scene: Scene) {
-    if (!root || !dayEl || !cashEl || !staffEl || !doc)
+    if (!root || !dayEl || !cashEl || !staffEl || !allocationEl || !doc)
       throw Error("Room renderer is not mounted; call mount() first");
     const parts = readoutParts(scene);
     dayEl.textContent = parts.dayLine;
     cashEl.textContent = parts.cash;
     staffEl.textContent = parts.staffLine;
+    allocationEl.textContent = parts.allocation;
     attr(root, "data-day", String(scene.day));
     attr(root, "data-activity", scene.activity);
     attr(root, "data-ambient", scene.ambient);
     attr(root, "data-staff-present", String(scene.visibleStaff.length));
+    attr(root, "data-allocation", scene.allocation?.id ?? "none");
+    attr(
+      root,
+      "data-deadline-risk",
+      scene.allocation?.deadlineRiskLabel ?? "none",
+    );
 
     while (people.length > scene.visibleStaff.length) {
       people.pop()!.remove();
@@ -124,6 +135,7 @@ export function createRoomRenderer(options: RoomOptions = {}): Renderer {
     dayEl = null;
     cashEl = null;
     staffEl = null;
+    allocationEl = null;
     doc = null;
   }
 

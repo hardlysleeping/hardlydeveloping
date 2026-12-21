@@ -416,6 +416,53 @@
           {/if}
         </section>
         <section class="panel-section">
+          <h4>Production allocation</h4>
+          {#if work.allocation}
+            {@const allocation = work.allocation}
+            <p class="small">{allocation.summaryLabel}</p>
+            <p class="muted small">
+              Each pace trades work points per day against quality and deadline
+              risk. You can reallocate while a project is developing.
+            </p>
+            <div
+              class="choice-row"
+              role="group"
+              aria-label="Production allocation"
+            >
+              {#each allocation.options as option (option.id)}
+                <button
+                  type="button"
+                  class:active={option.current}
+                  aria-pressed={option.current}
+                  disabled={!option.action || busy}
+                  onclick={() => {
+                    if (option.action) onaction(option.action);
+                  }}
+                >
+                  <strong>{option.label}</strong>
+                  <span>
+                    {option.workPointsPerDay} pts/day · quality {option.qualityPercent}%
+                    · deadline risk {option.deadlineRiskLabel}
+                  </span>
+                  <span>
+                    Finish day {option.projectedFinishDay} · settles {option.projectedSettlementLabel}{option.projectedLateDays >
+                    0
+                      ? ` · ${option.projectedLateDays} late`
+                      : ""}
+                  </span>
+                </button>
+              {/each}
+            </div>
+            {#if !allocation.canReallocate}
+              <p class="muted small">
+                Allocation is locked once work is ready for review.
+              </p>
+            {/if}
+          {:else}
+            <p class="muted small">No active or recent project to allocate.</p>
+          {/if}
+        </section>
+        <section class="panel-section">
           <h4>Jobs</h4>
           {#if work.jobs.length}
             <ul class="plain-list">

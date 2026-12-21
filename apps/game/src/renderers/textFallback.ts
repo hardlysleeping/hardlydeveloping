@@ -18,6 +18,7 @@ export function createTextRenderer(options: TextOptions = {}): Renderer {
   let staffEl: HTMLElement | null = null;
   let activityEl: HTMLElement | null = null;
   let ambientEl: HTMLElement | null = null;
+  let allocationEl: HTMLElement | null = null;
 
   function line(tag: string, sceneKey: string): HTMLElement {
     const el = doc!.createElement(tag);
@@ -40,11 +41,20 @@ export function createTextRenderer(options: TextOptions = {}): Renderer {
     staffEl = line("span", "staff");
     activityEl = line("span", "activity");
     ambientEl = line("span", "ambient");
+    allocationEl = line("span", "allocation");
     target.appendChild(root);
   }
 
   function render(scene: Scene) {
-    if (!root || !dayEl || !cashEl || !staffEl || !activityEl || !ambientEl)
+    if (
+      !root ||
+      !dayEl ||
+      !cashEl ||
+      !staffEl ||
+      !activityEl ||
+      !ambientEl ||
+      !allocationEl
+    )
       throw Error("Text renderer is not mounted; call mount() first");
     const parts = readoutParts(scene);
     dayEl.textContent = parts.dayLine;
@@ -52,7 +62,13 @@ export function createTextRenderer(options: TextOptions = {}): Renderer {
     staffEl.textContent = parts.staffLine;
     activityEl.textContent = parts.activity;
     ambientEl.textContent = parts.ambient;
+    allocationEl.textContent = parts.allocation;
     root.setAttribute("data-day", String(scene.day));
+    root.setAttribute("data-allocation", scene.allocation?.id ?? "none");
+    root.setAttribute(
+      "data-deadline-risk",
+      scene.allocation?.deadlineRiskLabel ?? "none",
+    );
   }
 
   function dispose() {
@@ -63,6 +79,7 @@ export function createTextRenderer(options: TextOptions = {}): Renderer {
     staffEl = null;
     activityEl = null;
     ambientEl = null;
+    allocationEl = null;
     doc = null;
   }
 

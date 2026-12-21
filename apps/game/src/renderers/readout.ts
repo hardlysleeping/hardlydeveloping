@@ -19,12 +19,19 @@ export function formatStaffLine(scene: Scene): string {
   return `${count} on floor · ${names}`;
 }
 
+export function formatAllocationLine(scene: Scene): string {
+  const allocation = scene.allocation;
+  if (!allocation) return "No active allocation";
+  return `${allocation.label} · ${allocation.workPointsPerDay} pts/day · quality ${allocation.qualityPercent}% · deadline risk ${allocation.deadlineRiskLabel}`;
+}
+
 export type ReadoutParts = Readonly<{
   dayLine: string;
   cash: string;
   staffLine: string;
   activity: string;
   ambient: string;
+  allocation: string;
 }>;
 
 /** The canonical readout every renderer displays, so palettes cannot drift. */
@@ -35,5 +42,6 @@ export function readoutParts(scene: Scene): ReadoutParts {
     staffLine: formatStaffLine(scene),
     activity: scene.activityLabel,
     ambient: scene.ambient,
+    allocation: formatAllocationLine(scene),
   });
 }

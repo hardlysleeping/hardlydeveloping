@@ -131,6 +131,13 @@ export const STAGE_CSS = `
   opacity: 0.75;
   text-transform: capitalize;
 }
+.hd-stage-readout [data-scene="allocation"] {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.3;
+  opacity: 0.78;
+}
 [data-renderer="stage"][data-reduced-motion="true"] canvas {
   animation: none !important;
 }
@@ -153,6 +160,9 @@ export const STAGE_CSS = `
   }
   .hd-stage-readout [data-scene="activity"],
   .hd-stage-readout [data-scene="ambient"] {
+    font-size: 10px;
+  }
+  .hd-stage-readout [data-scene="allocation"] {
     font-size: 10px;
   }
 }
@@ -584,6 +594,7 @@ type StageDom = {
   staffEl: HTMLElement;
   activityEl: HTMLElement;
   ambientEl: HTMLElement;
+  allocationEl: HTMLElement;
 };
 
 function createStageDom(
@@ -615,14 +626,26 @@ function createStageDom(
   attr(activityEl, "data-scene", "activity");
   const ambientEl = doc.createElement("span");
   attr(ambientEl, "data-scene", "ambient");
+  const allocationEl = doc.createElement("span");
+  attr(allocationEl, "data-scene", "allocation");
   readout.appendChild(dayEl);
   readout.appendChild(cashEl);
   readout.appendChild(staffEl);
   readout.appendChild(activityEl);
   readout.appendChild(ambientEl);
+  readout.appendChild(allocationEl);
   root.appendChild(readout);
 
-  return { root, style, dayEl, cashEl, staffEl, activityEl, ambientEl };
+  return {
+    root,
+    style,
+    dayEl,
+    cashEl,
+    staffEl,
+    activityEl,
+    ambientEl,
+    allocationEl,
+  };
 }
 
 /**
@@ -650,6 +673,7 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
   let staffEl: HTMLElement | null = null;
   let activityEl: HTMLElement | null = null;
   let ambientEl: HTMLElement | null = null;
+  let allocationEl: HTMLElement | null = null;
 
   let gl: WebGLLike | null = null;
   let canvas: HTMLCanvasElement | null = null;
@@ -746,7 +770,15 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
   }
 
   function renderStage(scene: Scene) {
-    if (!root || !dayEl || !cashEl || !staffEl || !activityEl || !ambientEl)
+    if (
+      !root ||
+      !dayEl ||
+      !cashEl ||
+      !staffEl ||
+      !activityEl ||
+      !ambientEl ||
+      !allocationEl
+    )
       throw Error("Stage renderer is not mounted; call mount() first");
     const parts = readoutParts(scene);
     dayEl.textContent = parts.dayLine;
@@ -754,11 +786,18 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     staffEl.textContent = parts.staffLine;
     activityEl.textContent = parts.activity;
     ambientEl.textContent = parts.ambient;
+    allocationEl.textContent = parts.allocation;
     attr(root, "aria-label", `${scene.room} studio`);
     attr(root, "data-day", String(scene.day));
     attr(root, "data-activity", scene.activity);
     attr(root, "data-ambient", scene.ambient);
     attr(root, "data-staff-present", String(scene.visibleStaff.length));
+    attr(root, "data-allocation", scene.allocation?.id ?? "none");
+    attr(
+      root,
+      "data-deadline-risk",
+      scene.allocation?.deadlineRiskLabel ?? "none",
+    );
     applyMood(scene);
     if (rig && gl) {
       rig.scene.userData.dayMood = scene.dayMood;
@@ -779,6 +818,7 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     staffEl = null;
     activityEl = null;
     ambientEl = null;
+    allocationEl = null;
     gl = null;
     canvas = null;
     threeRef = null;
@@ -883,6 +923,7 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
       staffEl = createdDom.staffEl;
       activityEl = createdDom.activityEl;
       ambientEl = createdDom.ambientEl;
+      allocationEl = createdDom.allocationEl;
       gl = createdGl;
       canvas = stageCanvas;
       threeRef = three;

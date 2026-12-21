@@ -1,10 +1,15 @@
 import {
   CONTRACT_DEPOSIT_BASIS_POINTS,
   FOUNDER_WORK_POINTS_PER_DAY,
+  PRODUCTION_ALLOCATIONS,
   activeProject,
+  allocationPreview,
+  allocationProfile,
   cashCents,
+  currentProject,
   weeklyNetCents,
   type StudioAction,
+  type StudioAllocationPreview,
   type StudioLedgerEntry,
   type StudioOffer,
   type StudioProject,
@@ -279,12 +284,35 @@ export type WorkLedgerRow = Readonly<{
   memo: string;
 }>;
 
+export type WorkAllocationOption = Readonly<{
+  id: string;
+  label: string;
+  description: string;
+  workPointsPerDay: number;
+  qualityPercent: number;
+  deadlineRiskLabel: StudioAllocationPreview["deadlineRiskLabel"];
+  projectedFinishDay: number;
+  projectedLateDays: number;
+  projectedSettlementLabel: string;
+  current: boolean;
+  action: StudioAction | null;
+}>;
+
+export type WorkAllocationModel = Readonly<{
+  currentId: string;
+  currentLabel: string;
+  canReallocate: boolean;
+  summaryLabel: string;
+  options: readonly WorkAllocationOption[];
+}>;
+
 export type WorkModel = Readonly<{
   empty: boolean;
   active: WorkJob | null;
   jobs: readonly WorkJob[];
   ledger: readonly WorkLedgerRow[];
   summary: StudioSummary;
+  allocation: WorkAllocationModel | null;
 }>;
 
 const LEDGER_TYPE_LABELS: Readonly<Record<StudioLedgerEntry["type"], string>> =
@@ -318,9 +346,10 @@ function deadlineLabel(state: StudioState, project: StudioProject): string {
 
 function buildWorkJob(state: StudioState, project: StudioProject): WorkJob {
   const remainingPoints = project.remainingWorkPoints;
-  const estimatedDays = Math.ceil(
-    remainingPoints / FOUNDER_WORK_POINTS_PER_DAY,
-  );
+  const profile = allocationProfile(project.allocation);
+  const estimatedDays = Math.ceil(remainingPoints / profile.workPointsPerDay);
+  const paceLabel =
+    project.allocation === "balanced" ? "" : ` · ${profile.label} pace`;
   const progressPercent =
     project.workPoints > 0
       ? Math.min(
@@ -334,7 +363,7 @@ function buildWorkJob(state: StudioState, project: StudioProject): WorkJob {
   const remainingLabel =
     remainingPoints <= 0
       ? "Work complete — ready for review"
-      : `${remainingPoints} work points left · about ${estimatedDays} founder ${estimatedDays === 1 ? "day" : "days"}`;
+      : `${remainingPoints} work points left · about ${estimatedDays} founder ${estimatedDays === 1 ? "day" : "days"}${paceLabel}`;
   return {
     id: project.id,
     title: project.title,
@@ -350,9 +379,59 @@ function buildWorkJob(state: StudioState, project: StudioProject): WorkJob {
   };
 }
 
+function qualityPercentFromBps(bps: number): number {
+  return Math.round(bps / 100);
+}
+
+function buildAllocationModel(
+  state: StudioState,
+  project: StudioProject,
+): WorkAllocationModel {
+  const canReallocate = project.status === "developing";
+  const currentPreview = allocationPreview(state, project.id);
+  const profile = allocationProfile(project.allocation);
+  const options: WorkAllocationOption[] = PRODUCTION_ALLOCATIONS.map(
+    (candidate) => {
+      const preview = allocationPreview(state, project.id, candidate.id);
+      return Object.freeze({
+        id: preview.allocation,
+        label: preview.label,
+        description: preview.description,
+        workPointsPerDay: preview.workPointsPerDay,
+        qualityPercent: qualityPercentFromBps(preview.projectedQualityBps),
+        deadlineRiskLabel: preview.deadlineRiskLabel,
+        projectedFinishDay: preview.projectedFinishDay,
+        projectedLateDays: preview.projectedLateDays,
+        projectedSettlementLabel: formatCash(preview.projectedSettlementCents),
+        current: preview.isCurrent,
+        action:
+          canReallocate && !preview.isCurrent
+            ? ({
+                type: "set_allocation",
+                projectId: project.id,
+                allocation: candidate.id,
+              } as const)
+            : null,
+      });
+    },
+  );
+  const qualityPercent = qualityPercentFromBps(
+    currentPreview.projectedQualityBps,
+  );
+  return Object.freeze({
+    currentId: profile.id,
+    currentLabel: profile.label,
+    canReallocate,
+    summaryLabel: `${profile.label} · ${profile.workPointsPerDay} pts/day · quality ${qualityPercent}% · deadline risk ${currentPreview.deadlineRiskLabel}`,
+    options: Object.freeze(options),
+  });
+}
+
 export function buildWorkModel(state: StudioState): WorkModel {
   const running = activeProject(state);
   const active = running ? buildWorkJob(state, running) : null;
+  const focus = currentProject(state);
+  const allocation = focus ? buildAllocationModel(state, focus) : null;
   const ledger: WorkLedgerRow[] = [...state.ledger].reverse().map((entry) => ({
     id: entry.id,
     dayLabel: `Day ${entry.day}`,
@@ -366,6 +445,7 @@ export function buildWorkModel(state: StudioState): WorkModel {
     jobs: active ? [active] : [],
     ledger,
     summary: buildSummary(state),
+    allocation,
   };
 }
 

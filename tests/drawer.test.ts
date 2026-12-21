@@ -591,6 +591,106 @@ test("packs and model status describe real local state without raw dumps", () =>
   assert.equal(buildModelStatus(0).detail.includes("0 local briefs"), true);
 });
 
+test("work model exposes real production allocation forecasts and reducer actions", () => {
+  const state = acceptedCafe();
+  const work = buildWorkModel(state);
+  assert.ok(work.allocation);
+  assert.equal(work.allocation.currentId, "balanced");
+  assert.equal(work.allocation.currentLabel, "Balanced");
+  assert.equal(work.allocation.canReallocate, true);
+  assert.match(work.allocation.summaryLabel, /Balanced · 10 pts\/day/);
+  assert.deepEqual(
+    work.allocation.options.map((option) => option.id),
+    ["balanced", "rush", "craft"],
+  );
+
+  const balanced = work.allocation.options.find(
+    (option) => option.id === "balanced",
+  );
+  const rush = work.allocation.options.find((option) => option.id === "rush");
+  const craft = work.allocation.options.find((option) => option.id === "craft");
+  assert.ok(balanced && rush && craft);
+  assert.equal(balanced.current, true);
+  assert.equal(balanced.action, null);
+  assert.equal(balanced.qualityPercent, 90);
+  assert.equal(balanced.deadlineRiskLabel, "low");
+  assert.equal(balanced.projectedSettlementLabel, "$680");
+  assert.equal(rush.current, false);
+  assert.equal(rush.workPointsPerDay, 20);
+  assert.equal(rush.qualityPercent, 80);
+  assert.equal(rush.deadlineRiskLabel, "none");
+  assert.equal(rush.projectedFinishDay, 2);
+  assert.equal(rush.projectedSettlementLabel, "$595");
+  assert.deepEqual(rush.action, {
+    type: "set_allocation",
+    projectId: "prj_base-cafe-1",
+    allocation: "rush",
+  });
+  assert.equal(craft.workPointsPerDay, 6);
+  assert.equal(craft.qualityPercent, 100);
+  assert.equal(craft.deadlineRiskLabel, "high");
+  assert.equal(craft.projectedFinishDay, 5);
+  assert.equal(craft.projectedLateDays, 2);
+  assert.equal(craft.projectedSettlementLabel, "$680");
+  assert.deepEqual(craft.action, {
+    type: "set_allocation",
+    projectId: "prj_base-cafe-1",
+    allocation: "craft",
+  });
+
+  const rushed = step(state, rush.action);
+  const rushedWork = buildWorkModel(rushed);
+  assert.equal(rushedWork.allocation?.currentId, "rush");
+  assert.equal(rushedWork.active?.estimatedDays, 1);
+  assert.match(rushedWork.active?.remainingLabel ?? "", /Rush pace/);
+  assert.deepEqual(
+    rushedWork.allocation?.options.find((option) => option.id === "rush")
+      ?.action,
+    null,
+  );
+  assert.deepEqual(
+    rushedWork.allocation?.options.find((option) => option.id === "balanced")
+      ?.action,
+    {
+      type: "set_allocation",
+      projectId: "prj_base-cafe-1",
+      allocation: "balanced",
+    },
+  );
+
+  const reviewing = step(step(state, { type: "advance_day" }), {
+    type: "advance_day",
+  });
+  const reviewWork = buildWorkModel(reviewing);
+  assert.equal(reviewWork.allocation?.canReallocate, false);
+  assert.ok(
+    reviewWork.allocation?.options.every((option) => option.action === null),
+  );
+
+  const fresh = buildWorkModel(newStudio(42));
+  assert.equal(fresh.allocation, null);
+  assert.equal(fresh.empty, true);
+});
+
+test("drawer shell wires allocation controls and Studio passes allocation into the stage scene", async () => {
+  const drawerSource = await readFile(
+    new URL("../apps/game/src/lib/ManagementDrawer.svelte", import.meta.url),
+    "utf8",
+  );
+  assert.match(drawerSource, /Production allocation/);
+  assert.match(drawerSource, /work\.allocation/);
+  assert.match(drawerSource, /onaction\(option\.action\)/);
+  assert.match(drawerSource, /deadline risk/i);
+
+  const studioSource = await readFile(
+    new URL("../apps/game/src/lib/Studio.svelte", import.meta.url),
+    "utf8",
+  );
+  assert.match(studioSource, /allocationPreview\(/);
+  assert.match(studioSource, /projectScene\([\s\S]{0,200}?sceneAllocation/);
+  assert.match(studioSource, /sceneAllocation/);
+});
+
 test("drawer shell source keeps keyboard, panels, no JSON dumps and M1 parity", async () => {
   const drawerSource = await readFile(
     new URL("../apps/game/src/lib/ManagementDrawer.svelte", import.meta.url),

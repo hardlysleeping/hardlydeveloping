@@ -120,6 +120,13 @@ export const ROOM_CSS = `
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.hd-stats [data-scene="allocation"] {
+  display: block;
+  font-size: 11px;
+  line-height: 1.3;
+  opacity: 0.78;
+  overflow-wrap: anywhere;
+}
 @media (max-width: 600px) {
   [data-renderer="room"] {
     height: 245px;

@@ -674,6 +674,87 @@ test("stage loads Three.js lazily and upgrades from the fallback room", async ()
   assert.equal(doc.head.children.length, 0);
 });
 
+test("stage preview shows the active production allocation in every renderer", () => {
+  let state = initial(42);
+  state = step(state, { type: "pick", id: "base.cafe" }, catalog);
+  const allocation = {
+    id: "rush",
+    label: "Rush",
+    description: "Crunch to beat the deadline.",
+    workPointsPerDay: 20,
+    qualityPercent: 80,
+    deadlineRiskLabel: "none",
+  } as const;
+  const scene = projectScene(state, catalog, undefined, allocation);
+  assert.equal(Object.isFrozen(scene.allocation), true);
+  assert.deepEqual(scene.allocation, allocation);
+  assert.equal(
+    readoutParts(scene).allocation,
+    "Rush · 20 pts/day · quality 80% · deadline risk none",
+  );
+  assert.equal(
+    readoutParts(projectScene(initial(1), catalog)).allocation,
+    "No active allocation",
+  );
+
+  const doc = new FakeDocument();
+  const container = doc.createElement("div");
+  const fake = fakeWebGL();
+  const stage = createStageRenderer({
+    document: doc as unknown as Document,
+    three: THREE,
+    webgl: fake.factory,
+    reducedMotion: true,
+  });
+  stage.mount(container as unknown as HTMLElement);
+  stage.render(scene);
+  const root = container.children[0];
+  assert.equal(
+    byAttr(root, "data-scene", "allocation")?.textContent,
+    "Rush · 20 pts/day · quality 80% · deadline risk none",
+  );
+  assert.equal(root.getAttribute("data-allocation"), "rush");
+  assert.equal(root.getAttribute("data-deadline-risk"), "none");
+
+  const room = createRoomRenderer({ document: doc as unknown as Document });
+  const roomContainer = doc.createElement("div");
+  room.mount(roomContainer as unknown as HTMLElement);
+  room.render(scene);
+  assert.equal(
+    byAttr(roomContainer.children[0], "data-scene", "allocation")?.textContent,
+    readoutParts(scene).allocation,
+  );
+
+  const text = createTextRenderer({ document: doc as unknown as Document });
+  const textContainer = doc.createElement("div");
+  text.mount(textContainer as unknown as HTMLElement);
+  text.render(scene);
+  assert.equal(
+    byAttr(textContainer.children[0], "data-scene", "allocation")?.textContent,
+    readoutParts(scene).allocation,
+  );
+
+  const changed = projectScene(state, catalog, undefined, {
+    ...allocation,
+    id: "craft",
+    label: "Craft",
+    workPointsPerDay: 6,
+    qualityPercent: 100,
+    deadlineRiskLabel: "high",
+  });
+  stage.render(changed);
+  assert.equal(
+    byAttr(root, "data-scene", "allocation")?.textContent,
+    "Craft · 6 pts/day · quality 100% · deadline risk high",
+  );
+  assert.equal(root.getAttribute("data-allocation"), "craft");
+  assert.equal(root.getAttribute("data-deadline-risk"), "high");
+
+  room.dispose();
+  text.dispose();
+  stage.dispose();
+});
+
 test("stage renderer source uses procedural primitives without external assets", async () => {
   const source = await readFile(
     new URL("../apps/game/src/renderers/stage.ts", import.meta.url),

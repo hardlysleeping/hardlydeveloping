@@ -232,6 +232,7 @@ test("scene projection is a frozen read-only view of game state", () => {
     staffLine: "1 on floor · Avery Chen",
     activity: "Between commissions",
     ambient: "evening",
+    allocation: "No active allocation",
   });
 });
 

@@ -65,6 +65,62 @@ export type DeliveryView = Readonly<{
 
 export type SceneActivity = "choosing" | "working" | "ready" | "between";
 
+export const ALLOCATION_RISKS = ["none", "low", "moderate", "high"] as const;
+export type AllocationRisk = (typeof ALLOCATION_RISKS)[number];
+
+/** Read-only production allocation facts for the active project preview. */
+export type AllocationView = Readonly<{
+  id: string;
+  label: string;
+  description: string;
+  workPointsPerDay: number;
+  qualityPercent: number;
+  deadlineRiskLabel: AllocationRisk;
+}>;
+
+export type AllocationInput = {
+  id: string;
+  label: string;
+  description?: string;
+  workPointsPerDay: number;
+  qualityPercent: number;
+  deadlineRiskLabel: AllocationRisk;
+};
+
+function freezeAllocation(
+  input: AllocationInput | null | undefined,
+): AllocationView | null {
+  if (!input) return null;
+  if (
+    typeof input.id !== "string" ||
+    input.id.trim().length === 0 ||
+    typeof input.label !== "string" ||
+    input.label.trim().length === 0
+  )
+    throw Error("Allocation must have an id and label");
+  if (
+    !Number.isSafeInteger(input.workPointsPerDay) ||
+    input.workPointsPerDay <= 0
+  )
+    throw Error("Allocation work points per day must be a positive integer");
+  if (
+    !Number.isSafeInteger(input.qualityPercent) ||
+    input.qualityPercent < 0 ||
+    input.qualityPercent > 100
+  )
+    throw Error("Allocation quality percent must be an integer from 0 to 100");
+  if (!ALLOCATION_RISKS.includes(input.deadlineRiskLabel))
+    throw Error("Allocation deadline risk must be none, low, moderate or high");
+  return Object.freeze({
+    id: input.id,
+    label: input.label,
+    description: typeof input.description === "string" ? input.description : "",
+    workPointsPerDay: input.workPointsPerDay,
+    qualityPercent: input.qualityPercent,
+    deadlineRiskLabel: input.deadlineRiskLabel,
+  });
+}
+
 export function activityAppearance(activity: SceneActivity): Readonly<{
   state: AgentState;
   station: AgentStation;
@@ -100,6 +156,7 @@ export type Scene = Readonly<{
   latestDelivery: DeliveryView | null;
   ambient: AmbientTime;
   dayMood: AmbientTime;
+  allocation: AllocationView | null;
 }>;
 
 export const STARTER_STAFF: readonly StaffInput[] = Object.freeze([
@@ -135,6 +192,7 @@ export function projectScene(
   state: State,
   catalog?: ReadonlyMap<string, Idea>,
   staff: readonly StaffInput[] = STARTER_STAFF,
+  allocation: AllocationInput | null = null,
 ): Scene {
   if (!Number.isSafeInteger(state.day) || state.day < 1)
     throw Error("State day must be a positive safe integer");
@@ -184,6 +242,7 @@ export function projectScene(
       })
     : null;
   const ambient = ambientForDay(state.day);
+  const allocationView = freezeAllocation(allocation);
   return Object.freeze({
     room: "Bedroom",
     propertyTier: "bedroom",
@@ -202,5 +261,6 @@ export function projectScene(
     latestDelivery,
     ambient,
     dayMood: ambient,
+    allocation: allocationView,
   });
 }
