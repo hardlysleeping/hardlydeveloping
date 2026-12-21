@@ -791,6 +791,7 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     attr(root, "data-day", String(scene.day));
     attr(root, "data-activity", scene.activity);
     attr(root, "data-ambient", scene.ambient);
+    attr(root, "data-props", scene.props.join(","));
     attr(root, "data-staff-present", String(scene.visibleStaff.length));
     attr(root, "data-allocation", scene.allocation?.id ?? "none");
     attr(
@@ -800,6 +801,8 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     );
     applyMood(scene);
     if (rig && gl) {
+      const plant = rig.scene.getObjectByName("plant");
+      if (plant) plant.visible = scene.props.includes("plant");
       rig.scene.userData.dayMood = scene.dayMood;
       rig.agents.update(scene, clockSeconds, reduced);
       try {

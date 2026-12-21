@@ -462,3 +462,37 @@ test("theme swaps leave game and save checksums unchanged", async () => {
   assert.equal(checksum(state), stateBefore);
   room.dispose();
 });
+
+test("CSS room renderer shows the plant only when the scene props own it", () => {
+  const doc = new FakeDocument();
+  const state = playedState();
+  const withoutPlant = [
+    "window",
+    "door",
+    "desk",
+    "monitor",
+    "chair",
+    "bed",
+    "rug",
+    "lamp",
+    "cashJar",
+  ] as const;
+  const container = doc.createElement("div");
+  const room = createRoomRenderer({ document: doc as unknown as Document });
+  room.mount(container as unknown as HTMLElement);
+  const root = container.children[0];
+  const plant = byClass(root, "hd-plant")[0];
+  assert.ok(plant);
+
+  room.render(projectScene(state, catalog, undefined, null, withoutPlant));
+  assert.equal(plant.style.display, "none");
+  assert.equal(root.getAttribute("data-props"), withoutPlant.join(","));
+
+  room.render(projectScene(state, catalog));
+  assert.equal(plant.style.display, "");
+  assert.equal(
+    root.getAttribute("data-props"),
+    "window,door,desk,monitor,chair,bed,rug,lamp,plant,cashJar",
+  );
+  room.dispose();
+});

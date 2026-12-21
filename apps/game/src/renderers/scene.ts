@@ -193,11 +193,20 @@ export function projectScene(
   catalog?: ReadonlyMap<string, Idea>,
   staff: readonly StaffInput[] = STARTER_STAFF,
   allocation: AllocationInput | null = null,
+  props: readonly RoomProp[] = ROOM_PROPS,
 ): Scene {
   if (!Number.isSafeInteger(state.day) || state.day < 1)
     throw Error("State day must be a positive safe integer");
   if (!Number.isSafeInteger(state.cents))
     throw Error("State cash must be integer cents");
+  const frozenProps: RoomProp[] = [];
+  for (const prop of props) {
+    if (!ROOM_PROPS.includes(prop))
+      throw Error(`Unknown room prop ${JSON.stringify(prop)}`);
+    if (frozenProps.includes(prop))
+      throw Error(`Duplicate room prop ${JSON.stringify(prop)}`);
+    frozenProps.push(prop);
+  }
   const people = freezeStaff(staff);
   const visible = Object.freeze(people.filter((person) => person.present));
   const active = state.active;
@@ -252,7 +261,7 @@ export function projectScene(
     visibleStaff: visible,
     agents,
     anchors: Object.freeze([...SCENE_ANCHORS]),
-    props: Object.freeze([...ROOM_PROPS]),
+    props: Object.freeze(frozenProps),
     activity,
     activityLabel,
     activeProjectId,

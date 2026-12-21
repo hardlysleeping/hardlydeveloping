@@ -7,6 +7,7 @@ import {
   allocationProfile,
   cashCents,
   currentProject,
+  roomPropViews,
   weeklyNetCents,
   type StudioAction,
   type StudioAllocationPreview,
@@ -14,6 +15,7 @@ import {
   type StudioOffer,
   type StudioProject,
   type StudioProjectStatus,
+  type StudioRoomPropId,
   type StudioState,
 } from "../../../../packages/core/src/studio.ts";
 import type { Category } from "../../../../packages/core/src/game.ts";
@@ -306,6 +308,18 @@ export type WorkAllocationModel = Readonly<{
   options: readonly WorkAllocationOption[];
 }>;
 
+export type WorkRoomProp = Readonly<{
+  id: StudioRoomPropId;
+  label: string;
+  description: string;
+  costLabel: string;
+  statusLabel: string;
+  owned: boolean;
+  affordable: boolean;
+  canBuy: boolean;
+  action: StudioAction | null;
+}>;
+
 export type WorkModel = Readonly<{
   empty: boolean;
   active: WorkJob | null;
@@ -313,6 +327,7 @@ export type WorkModel = Readonly<{
   ledger: readonly WorkLedgerRow[];
   summary: StudioSummary;
   allocation: WorkAllocationModel | null;
+  roomProps: readonly WorkRoomProp[];
 }>;
 
 const LEDGER_TYPE_LABELS: Readonly<Record<StudioLedgerEntry["type"], string>> =
@@ -439,6 +454,25 @@ export function buildWorkModel(state: StudioState): WorkModel {
     amountLabel: formatCash(entry.cents),
     memo: entry.memo,
   }));
+  const roomProps: WorkRoomProp[] = roomPropViews(state).map((view) =>
+    Object.freeze({
+      id: view.id,
+      label: view.label,
+      description: view.description,
+      costLabel: formatCash(view.costCents),
+      statusLabel: view.owned
+        ? "Owned"
+        : view.affordable
+          ? "Available"
+          : "Unaffordable",
+      owned: view.owned,
+      affordable: view.affordable,
+      canBuy: view.canBuy,
+      action: view.canBuy
+        ? ({ type: "buy_room_prop", propId: view.id } as const)
+        : null,
+    }),
+  );
   return {
     empty: active === null,
     active,
@@ -446,6 +480,7 @@ export function buildWorkModel(state: StudioState): WorkModel {
     ledger,
     summary: buildSummary(state),
     allocation,
+    roomProps: Object.freeze(roomProps),
   };
 }
 

@@ -36,7 +36,7 @@ const ROOM_PROPS = [
   "lamp",
   "plant",
   "cashJar",
-];
+] as const;
 
 class FakeElement {
   tagName: string;
@@ -765,4 +765,60 @@ test("stage renderer source uses procedural primitives without external assets",
     /TextureLoader|GLTFLoader|fetch\s*\(|https?:\/\//,
     "stage must not load external art or hit the network",
   );
+});
+
+test("scene props can omit the plant and the stage hides it until owned", () => {
+  const state = playedState();
+  const withoutPlant = ROOM_PROPS.filter((prop) => prop !== "plant");
+  const hiddenScene = projectScene(
+    state,
+    catalog,
+    undefined,
+    null,
+    withoutPlant,
+  );
+  assert.deepEqual([...hiddenScene.props], withoutPlant);
+  assert.equal(Object.isFrozen(hiddenScene.props), true);
+  assert.throws(
+    () =>
+      projectScene(state, catalog, undefined, null, [
+        ...ROOM_PROPS,
+        "plant",
+      ] as never),
+    /Duplicate room prop/,
+  );
+  assert.throws(
+    () => projectScene(state, catalog, undefined, null, ["cat" as never]),
+    /Unknown room prop/,
+  );
+
+  const doc = new FakeDocument();
+  const container = doc.createElement("div");
+  const fake = fakeWebGL();
+  const stage = createStageRenderer({
+    document: doc as unknown as Document,
+    three: THREE,
+    webgl: fake.factory,
+    reducedMotion: true,
+  });
+  stage.mount(container as unknown as HTMLElement);
+  stage.render(hiddenScene);
+  const glScene = fake.state.scene;
+  assert.ok(glScene);
+  assert.equal(
+    container.children[0].getAttribute("data-props"),
+    withoutPlant.join(","),
+  );
+  const plant = glScene.getObjectByName("plant");
+  assert.ok(plant);
+  assert.equal(plant.visible, false);
+
+  const shownScene = projectScene(state, catalog);
+  stage.render(shownScene);
+  assert.equal(
+    container.children[0].getAttribute("data-props"),
+    ROOM_PROPS.join(","),
+  );
+  assert.equal(glScene.getObjectByName("plant")?.visible, true);
+  stage.dispose();
 });

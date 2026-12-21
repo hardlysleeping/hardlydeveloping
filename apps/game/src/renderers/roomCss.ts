@@ -144,8 +144,5 @@ export const ROOM_CSS = `
   .hd-stats em {
     font-size: 10.5px;
   }
-  .hd-plant {
-    display: none;
-  }
 }
 `;

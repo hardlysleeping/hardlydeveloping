@@ -674,3 +674,22 @@ export function shipFeedback(
     lines: Object.freeze(lines),
   });
 }
+
+/**
+ * Stable key identifying one distinct ship-feedback moment so a renderer plays
+ * its sound cues once per arrival instead of on every state tick.
+ */
+export function feedbackCueKey(view: ShipFeedbackView): string {
+  const stamps = view.stamps
+    .map((stamp) => `${stamp.id}:${stamp.result}`)
+    .join(",");
+  return [
+    view.projectId ?? "",
+    view.phase,
+    view.outcome,
+    view.score?.value ?? "",
+    view.coinTotalCents,
+    view.stamps.length,
+    stamps,
+  ].join("|");
+}

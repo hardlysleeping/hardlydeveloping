@@ -23,6 +23,7 @@ import {
   FICTIONAL_CRITICS,
   MAX_COIN_CUES,
   POOR_SCORE_THRESHOLD,
+  feedbackCueKey,
   shipFeedback,
   type ShipFeedbackView,
 } from "../apps/game/src/renderers/feedback.ts";
@@ -709,6 +710,20 @@ test("feedback is deterministic, pure, and selectable by projectId", () => {
 
   // Threshold remains a real number exported for the UI.
   assert.equal(typeof POOR_SCORE_THRESHOLD, "number");
+});
+
+test("feedback cue key is stable per feedback moment and changes when it does", () => {
+  const delivered = deliveredCafe();
+  const view = shipFeedback(delivered);
+  assert.equal(feedbackCueKey(view), feedbackCueKey(shipFeedback(delivered)));
+  const failing = shipFeedback(reviewCafe(true));
+  const passing = shipFeedback(reviewCafe(false));
+  assert.notEqual(feedbackCueKey(failing), feedbackCueKey(passing));
+  assert.notEqual(feedbackCueKey(passing), feedbackCueKey(view));
+  // Same feedback under reduced motion keeps the same key so opted-in sound
+  // still fires once when the player prefers calmer visuals.
+  const reduced = shipFeedback(delivered, { reducedMotion: true });
+  assert.equal(feedbackCueKey(view), feedbackCueKey(reduced));
 });
 
 // --- sound engine ----------------------------------------------------------

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick } from "svelte";
   import { base } from "../../../../extensions/base/index.ts";
   import { market } from "../../../../extensions/weekend-market/index.ts";
   import { studioOffers } from "../../../../extensions/base/offers.ts";
@@ -20,6 +20,8 @@
     buildWorkPopup,
     type StagePopupView,
   } from "./popups.ts";
+  import { createFeedbackSound } from "./sound.ts";
+  import { feedbackCueKey, shipFeedback } from "../renderers/feedback.ts";
   import {
     activeProject,
     allocationPreview,
@@ -27,6 +29,7 @@
     currentProject,
     newStudio,
     weeklyNetCents,
+    STUDIO_ROOM_PROPS,
     type StudioAction,
     type StudioOffer,
     type StudioState,
@@ -50,10 +53,12 @@
     PREVIEW_SANDBOX,
   } from "../../../../packages/artifacts/src/preview.ts";
   import {
+    ROOM_PROPS,
     createStageRenderer,
     cssVarsText,
     formatCash,
     projectScene,
+    type RoomProp,
   } from "../renderers/index.ts";
   import type { ArtifactVersionRecord } from "../../../../packages/contracts/src/index.ts";
   import type {
@@ -68,6 +73,7 @@
     { id: market.id, version: market.version, stateVersion: 1 },
   ];
   const fallbackState = newStudio(42);
+  const feedbackSound = createFeedbackSound();
 
   let db: HardlyDatabase | null = null;
   let studioRepo: StudioRepository | null = null;
@@ -96,6 +102,8 @@
     $state.raw(null);
   let sceneEl = $state<HTMLElement | null>(null);
   let sceneMounted = $state(false);
+  let cueTimers: ReturnType<typeof setTimeout>[] = [];
+  let lastCueKey = "";
 
   const theme = $derived(settings.theme);
   const themeStyle = $derived(cssVarsText(theme));
@@ -104,6 +112,21 @@
   const cash = $derived(studio ? cashCents(studio) : 0);
   const weeklyNet = $derived(studio ? weeklyNetCents(studio) : 0);
   const stageModel = $derived(buildStageModel(studio ?? fallbackState, offers));
+  const feedback = $derived(
+    studio
+      ? shipFeedback(studio, { reducedMotion: settings.reducedMotion })
+      : null,
+  );
+  const showFeedback = $derived(
+    feedback !== null &&
+      feedback.phase !== "idle" &&
+      feedback.phase !== "developing",
+  );
+  const rainDrops = $derived(
+    feedback?.rainCloud && !feedback.rainCloud.static
+      ? Array.from({ length: feedback.rainCloud.dropCount }, (_, n) => n)
+      : [],
+  );
   const offerCards = $derived(buildOfferCards(studio ?? fallbackState, offers));
   const timeControls = $derived(buildTimeControls(studio ?? fallbackState));
   const briefPopup = $derived(
@@ -190,6 +213,18 @@
     return catalog;
   }
 
+  /**
+   * Room props shown by renderers: structural furniture always, growth props
+   * only once bought in this save (no placement step).
+   */
+  function sceneProps(state: StudioState): readonly RoomProp[] {
+    return ROOM_PROPS.filter((prop) => {
+      if (prop !== "plant") return true;
+      const growth = STUDIO_ROOM_PROPS.find((item) => item.id === prop);
+      return growth !== undefined && state.ownedRoomProps.includes(growth.id);
+    });
+  }
+
   $effect(() => {
     const reducedMotion = settings.reducedMotion;
     if (!sceneEl) return;
@@ -214,8 +249,40 @@
         sceneCatalog(state),
         undefined,
         sceneAllocation,
+        sceneProps(state),
       ),
     );
+  });
+
+  // Synthesized ship cues play once per distinct feedback moment, only after
+  // the player opted in via the mute toggle. Silent and unmuted-default otherwise.
+  $effect(() => {
+    const view = feedback;
+    const muted = settings.muted;
+    const visible = showFeedback;
+    if (!view || !visible || muted) return;
+    const key = feedbackCueKey(view);
+    if (key === lastCueKey) return;
+    if (!feedbackSound.enabled) return;
+    lastCueKey = key;
+    for (const timer of cueTimers) clearTimeout(timer);
+    cueTimers = [];
+    for (const cue of view.soundCues) {
+      const delay = view.motion.reduced ? Math.min(cue.atMs, 60) : cue.atMs;
+      if (delay <= 0) {
+        feedbackSound.play(cue.cue, cue.volume);
+      } else {
+        cueTimers.push(
+          setTimeout(() => feedbackSound.play(cue.cue, cue.volume), delay),
+        );
+      }
+    }
+  });
+
+  onDestroy(() => {
+    for (const timer of cueTimers) clearTimeout(timer);
+    cueTimers = [];
+    feedbackSound.dispose();
   });
 
   // Load the committed artifact version matching the selected project.
@@ -299,6 +366,11 @@
 
   function updateSettings(patch: Partial<DisplaySettings>) {
     settings = saveSettings({ ...settings, ...patch });
+    if (patch.muted === false) {
+      feedbackSound.enable();
+    } else if (patch.muted === true) {
+      feedbackSound.disable();
+    }
   }
 
   function toggleDrawer() {
@@ -675,6 +747,81 @@
                 aria-label="Bedroom studio"
                 bind:this={sceneEl}
               ></div>
+              {#if feedback && showFeedback}
+                <div
+                  class="ship-feedback"
+                  class:flop={feedback.outcome === "flop"}
+                  class:reduced={feedback.motion.reduced}
+                  data-testid="ship-feedback"
+                  data-phase={feedback.phase}
+                  data-outcome={feedback.outcome}
+                  data-stamp={feedback.stamps
+                    .map((stamp) => `${stamp.id}:${stamp.result}`)
+                    .join(",")}
+                  role="status"
+                  aria-live="polite"
+                >
+                  <p class="ship-head">
+                    <strong>{feedback.title}</strong>
+                    <span>{feedback.clientName}</span>
+                    {#if feedback.score}
+                      <em>{feedback.score.label}</em>
+                    {/if}
+                  </p>
+                  <p class="ship-summary">{feedback.summary}</p>
+                  {#if feedback.stamps.length}
+                    <ul class="ship-stamps" aria-label="Review checks">
+                      {#each feedback.stamps as stamp (stamp.id)}
+                        <li
+                          data-result={stamp.result}
+                          aria-label={stamp.ariaLabel}
+                        >
+                          {stamp.label}
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                  {#if feedback.critics.length}
+                    <ul class="ship-critics" aria-label="Critic lines">
+                      {#each feedback.critics as critic (critic.critic)}
+                        <li data-tone={critic.tone}>
+                          <strong>{critic.critic}</strong>
+                          <span>{critic.line}</span>
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                  {#if feedback.delivery}
+                    <p class="ship-delivery">
+                      <span>{feedback.delivery.parcel.label}</span>
+                      <span>
+                        {feedback.delivery.clientBubble.speaker}:
+                        {feedback.delivery.clientBubble.text}
+                      </span>
+                    </p>
+                  {/if}
+                  {#if feedback.coins.length}
+                    <ul class="ship-coins" aria-label="Settled coins">
+                      {#each feedback.coins as coin (coin.index)}
+                        <li aria-label={coin.ariaLabel}>
+                          {formatCash(coin.amountCents)}
+                        </li>
+                      {/each}
+                    </ul>
+                  {/if}
+                  {#if feedback.rainCloud}
+                    <p
+                      class="ship-rain"
+                      aria-label={feedback.rainCloud.ariaLabel}
+                    >
+                      <span>{feedback.rainCloud.label}</span>
+                      {#each rainDrops as drop (drop)}
+                        <i class="ship-drop" style={`--drop:${drop}`}></i>
+                      {/each}
+                    </p>
+                  {/if}
+                </div>
+              {/if}
               <div class="stage-overlay">
                 <div
                   class="stage-anchors"
@@ -1508,6 +1655,133 @@
     flex-direction: column;
     gap: 14px;
     min-width: 0;
+  }
+  .ship-feedback {
+    position: absolute;
+    z-index: 2;
+    top: 84px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(92%, 430px);
+    max-height: calc(100% - 150px);
+    overflow: auto;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    background: color-mix(in srgb, var(--panel) 94%, transparent);
+    color: var(--panel-fg);
+    font: var(--font-body);
+    font-size: 12px;
+    line-height: 1.4;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    pointer-events: none;
+    box-shadow: 0 10px 30px rgb(0 0 0 / 0.18);
+    animation: ship-in 220ms ease-out;
+  }
+  .ship-feedback.flop {
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  }
+  .ship-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: baseline;
+    margin: 0;
+  }
+  .ship-head strong {
+    font: var(--font-display);
+    font-size: 15px;
+  }
+  .ship-head em {
+    font-style: normal;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .ship-head span,
+  .ship-summary,
+  .ship-delivery,
+  .ship-rain {
+    color: var(--muted);
+    margin: 0;
+  }
+  .ship-stamps,
+  .ship-coins,
+  .ship-critics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ship-stamps li {
+    padding: 2px 7px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    font-size: 11px;
+  }
+  .ship-stamps li[data-result="pass"] {
+    border-color: color-mix(in srgb, #3f9d63 60%, var(--line));
+  }
+  .ship-stamps li[data-result="fail"] {
+    border-color: color-mix(in srgb, #c74a4a 65%, var(--line));
+  }
+  .ship-critics {
+    flex-direction: column;
+    gap: 3px;
+  }
+  .ship-critics li {
+    display: block;
+  }
+  .ship-critics strong {
+    font-size: 11px;
+    margin-right: 4px;
+  }
+  .ship-critics li[data-tone="critique"] strong {
+    color: #c74a4a;
+  }
+  .ship-coins li {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    font-weight: 700;
+  }
+  .ship-rain {
+    position: relative;
+    padding-bottom: 6px;
+  }
+  .ship-drop {
+    position: relative;
+    display: inline-block;
+    width: 2px;
+    height: 8px;
+    margin-left: 2px;
+    border-radius: 1px;
+    background: #6fa4d8;
+    animation: ship-drop 600ms ease-in infinite;
+    animation-delay: calc(var(--drop) * 45ms);
+  }
+  @keyframes ship-in {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 8px);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, 0);
+    }
+  }
+  @keyframes ship-drop {
+    0% {
+      transform: translateY(-2px);
+      opacity: 0.4;
+    }
+    100% {
+      transform: translateY(6px);
+      opacity: 0.9;
+    }
   }
   .scene-card {
     padding: 12px;

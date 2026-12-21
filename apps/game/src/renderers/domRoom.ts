@@ -25,6 +25,7 @@ export function createRoomRenderer(options: RoomOptions = {}): Renderer {
   let cashEl: HTMLElement | null = null;
   let staffEl: HTMLElement | null = null;
   let allocationEl: HTMLElement | null = null;
+  let plantEl: HTMLElement | null = null;
   let people: HTMLElement[] = [];
 
   function seat(index: number): HTMLElement {
@@ -59,6 +60,7 @@ export function createRoomRenderer(options: RoomOptions = {}): Renderer {
     plant.className = "hd-plant";
     plant.setAttribute("aria-hidden", "true");
     plant.textContent = "✳";
+    plantEl = plant;
 
     const desk = doc.createElement("div");
     desk.className = "hd-desk";
@@ -91,16 +93,26 @@ export function createRoomRenderer(options: RoomOptions = {}): Renderer {
   }
 
   function render(scene: Scene) {
-    if (!root || !dayEl || !cashEl || !staffEl || !allocationEl || !doc)
+    if (
+      !root ||
+      !dayEl ||
+      !cashEl ||
+      !staffEl ||
+      !allocationEl ||
+      !plantEl ||
+      !doc
+    )
       throw Error("Room renderer is not mounted; call mount() first");
     const parts = readoutParts(scene);
     dayEl.textContent = parts.dayLine;
     cashEl.textContent = parts.cash;
     staffEl.textContent = parts.staffLine;
     allocationEl.textContent = parts.allocation;
+    plantEl.style.display = scene.props.includes("plant") ? "" : "none";
     attr(root, "data-day", String(scene.day));
     attr(root, "data-activity", scene.activity);
     attr(root, "data-ambient", scene.ambient);
+    attr(root, "data-props", scene.props.join(","));
     attr(root, "data-staff-present", String(scene.visibleStaff.length));
     attr(root, "data-allocation", scene.allocation?.id ?? "none");
     attr(
@@ -136,6 +148,7 @@ export function createRoomRenderer(options: RoomOptions = {}): Renderer {
     cashEl = null;
     staffEl = null;
     allocationEl = null;
+    plantEl = null;
     doc = null;
   }
 

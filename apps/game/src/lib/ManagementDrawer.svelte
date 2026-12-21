@@ -465,6 +465,39 @@
           {/if}
         </section>
         <section class="panel-section">
+          <h4>Room growth</h4>
+          {#if work.roomProps.length}
+            <ul class="plain-list" data-testid="room-growth">
+              {#each work.roomProps as item (item.id)}
+                <li>
+                  <span>
+                    {item.label}
+                    <span class="pill">{item.statusLabel}</span>
+                  </span>
+                  <small>{item.description} · {item.costLabel}</small>
+                  {#if item.owned}
+                    <strong>Shown in the studio</strong>
+                  {:else if item.action}
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onclick={() => {
+                        if (item.action) onaction(item.action);
+                      }}
+                    >
+                      Buy {item.label} · {item.costLabel}
+                    </button>
+                  {:else}
+                    <small>Not enough cash yet — {item.costLabel}.</small>
+                  {/if}
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="muted small">No room growth available.</p>
+          {/if}
+        </section>
+        <section class="panel-section">
           <h4>Jobs</h4>
           {#if work.jobs.length}
             <ul class="plain-list">

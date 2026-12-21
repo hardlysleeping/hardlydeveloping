@@ -744,3 +744,77 @@ test("drawer shell source keeps keyboard, panels, no JSON dumps and M1 parity", 
   const projectShape: StudioProject | null = null;
   assert.equal(projectShape, null);
 });
+
+test("work model exposes room growth purchase actions without placing props", () => {
+  const fresh = buildWorkModel(newStudio(42));
+  assert.equal(fresh.roomProps.length, 1);
+  const prop = fresh.roomProps[0];
+  assert.equal(prop.id, "plant");
+  assert.equal(prop.label, "Potted plant");
+  assert.equal(prop.costLabel, "$25");
+  assert.equal(prop.statusLabel, "Available");
+  assert.equal(prop.owned, false);
+  assert.equal(prop.affordable, true);
+  assert.equal(prop.canBuy, true);
+  assert.deepEqual(prop.action, { type: "buy_room_prop", propId: "plant" });
+
+  const bought = reduceStudio(
+    newStudio(42),
+    { type: "buy_room_prop", propId: "plant" },
+    offers,
+  );
+  assert.equal(bought.ok, true);
+  if (!bought.ok) return;
+  const owned = buildWorkModel(bought.state).roomProps[0];
+  assert.equal(owned.owned, true);
+  assert.equal(owned.canBuy, false);
+  assert.equal(owned.statusLabel, "Owned");
+  assert.equal(owned.action, null);
+
+  const poorState: StudioState = {
+    ...newStudio(42),
+    openingCents: 1000,
+    ledger: [],
+  };
+  const poor = buildWorkModel(poorState).roomProps[0];
+  assert.equal(poor.owned, false);
+  assert.equal(poor.affordable, false);
+  assert.equal(poor.canBuy, false);
+  assert.equal(poor.statusLabel, "Unaffordable");
+  assert.equal(poor.action, null);
+});
+
+test("drawer and stage wire room growth and ship feedback with opt-in sound", async () => {
+  const drawerSource = await readFile(
+    new URL("../apps/game/src/lib/ManagementDrawer.svelte", import.meta.url),
+    "utf8",
+  );
+  assert.match(drawerSource, /Room growth/);
+  assert.match(drawerSource, /work\.roomProps/);
+  assert.match(drawerSource, /data-testid="room-growth"/);
+  assert.match(drawerSource, /onaction\(item\.action\)/);
+
+  const studioSource = await readFile(
+    new URL("../apps/game/src/lib/Studio.svelte", import.meta.url),
+    "utf8",
+  );
+  assert.match(studioSource, /shipFeedback\(/);
+  assert.match(studioSource, /createFeedbackSound\(\)/);
+  assert.match(studioSource, /data-testid="ship-feedback"/);
+  assert.match(studioSource, /data-stamp=/);
+  assert.match(studioSource, /feedback\.critics/);
+  assert.match(studioSource, /feedback\.coins/);
+  assert.match(studioSource, /feedback\.rainCloud/);
+  assert.match(studioSource, /feedback\.delivery/);
+  assert.match(studioSource, /feedback\.motion\.reduced/);
+  assert.match(studioSource, /feedbackSound\.enable\(\)/);
+  assert.match(studioSource, /feedbackSound\.disable\(\)/);
+  assert.match(studioSource, /feedbackSound\.play\(/);
+  assert.match(studioSource, /feedbackSound\.dispose\(\)/);
+  assert.match(studioSource, /sceneProps\(/);
+  assert.match(studioSource, /projectScene\([\s\S]{0,300}?sceneProps/);
+  assert.match(studioSource, /STUDIO_ROOM_PROPS/);
+  assert.match(studioSource, /ROOM_PROPS/);
+  assert.equal(studioSource.includes("new Audio("), false);
+  assert.doesNotMatch(studioSource, /\.(mp3|wav|ogg|m4a)\b/i);
+});
