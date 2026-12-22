@@ -1,3 +1,5 @@
+import { genres } from "../../../../packages/core/src/arcade.ts";
+import { demand } from "../../../../packages/core/src/city.ts";
 import {
   CONTRACT_DEPOSIT_BASIS_POINTS,
   teamProfile,
@@ -313,6 +315,7 @@ export type StageAllocationOption = Readonly<{
   projectedLateDays: number;
   projectedSettlementCents: number;
   projectedSettlementLabel: string;
+  arcadeDemand?: number;
   current: boolean;
   action: StudioAction | null;
 }>;
@@ -350,6 +353,15 @@ export function buildAllocationPopup(
       projectedLateDays: preview.projectedLateDays,
       projectedSettlementCents: preview.projectedSettlementCents,
       projectedSettlementLabel: formatCash(preview.projectedSettlementCents),
+      ...(project.original
+        ? {
+            arcadeDemand: demand(
+              state.seed,
+              Math.ceil(preview.projectedFinishDay / 7),
+              genres[project.original.genre].market,
+            ),
+          }
+        : {}),
       current: preview.isCurrent,
       action:
         canChoose && !preview.isCurrent
@@ -368,9 +380,11 @@ export function buildAllocationPopup(
     remainingWorkPoints: project.remainingWorkPoints,
     currentId: current.allocation,
     currentLabel: current.label,
-    summaryLabel: `${current.label} · ${current.workPointsPerDay} pts/day · quality ${Math.round(
-      current.projectedQualityBps / 100,
-    )}% · deadline risk ${current.deadlineRiskLabel}`,
+    summaryLabel: project.original
+      ? `Arcade · ${current.label} · quality ${Math.round(current.projectedQualityBps / 100)}%`
+      : `${current.label} · ${current.workPointsPerDay} pts/day · quality ${Math.round(
+          current.projectedQualityBps / 100,
+        )}% · deadline risk ${current.deadlineRiskLabel}`,
     canChoose,
     options: Object.freeze(options),
   });
@@ -473,7 +487,9 @@ export function buildWorkPopup(state: StudioState): StageWorkPopup {
       : null;
   const deliveredSettledLabel =
     project.status === "delivered"
-      ? `Settled ${formatCash(project.depositCents + deliveryBalance(state, project))} against ${project.contractId}. Pinned version ${project.approvedVersionId}.`
+      ? project.original
+        ? formatCash(deliveryBalance(state, project)) + " in arcade sales."
+        : `Settled ${formatCash(project.depositCents + deliveryBalance(state, project))} against ${project.contractId}. Pinned version ${project.approvedVersionId}.`
       : null;
 
   return Object.freeze({
@@ -546,7 +562,9 @@ export function buildStageModel(
     const preview = allocationPreview(state, project.id);
     guide = Object.freeze({
       headline: project.title,
-      detail: `${project.remainingWorkPoints} work points left · ${preview.label} pace · due day ${project.deadlineDay}.`,
+      detail: project.original
+        ? project.remainingWorkPoints + " work points left · Juniper Arcade"
+        : `${project.remainingWorkPoints} work points left · ${preview.label} pace · due day ${project.deadlineDay}.`,
       actionLabel: "Open pinboard",
       actionTarget: "work" as const,
     });
@@ -565,23 +583,29 @@ export function buildStageModel(
   } else if (project.status === "accepted") {
     guide = Object.freeze({
       headline: project.title,
-      detail: `${project.approvedVersionId} is approved. Deliver and settle ${formatCash(
-        deliveryBalance(state, project),
-      )} from the pinboard.`,
+      detail: project.original
+        ? "Launch the approved game from the pinboard."
+        : `${project.approvedVersionId} is approved. Deliver and settle ${formatCash(
+            deliveryBalance(state, project),
+          )} from the pinboard.`,
       actionLabel: "Open pinboard",
       actionTarget: "work" as const,
     });
   } else if (project.status === "delivered") {
     guide = Object.freeze({
       headline: project.title,
-      detail: `Settled ${formatCash(project.depositCents + deliveryBalance(state, project))} including the deposit. Export the ZIP from Menu → Settings.`,
+      detail: project.original
+        ? "Visit Juniper Arcade to play and track sales."
+        : `Settled ${formatCash(project.depositCents + deliveryBalance(state, project))} including the deposit. Export the ZIP from Menu → Settings.`,
       actionLabel: "Open pinboard",
       actionTarget: "work" as const,
     });
   } else {
     guide = Object.freeze({
       headline: project.title,
-      detail: `Contract cancelled; ${formatCash(project.depositCents)} deposit refunded. Open the phone for another brief.`,
+      detail: project.original
+        ? "Game cancelled. The production budget was spent."
+        : `Contract cancelled; ${formatCash(project.depositCents)} deposit refunded. Open the phone for another brief.`,
       actionLabel: "Open phone",
       actionTarget: "offers" as const,
     });

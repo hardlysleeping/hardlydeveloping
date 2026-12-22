@@ -4,6 +4,14 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
+## HS-124 · Juniper Arcade
+
+After the first four deliveries, the studio and City open Juniper Arcade. Players can fund a puzzle or action game, choose a pace against expected demand and launch the approved design. The cabinet reads that version from the portfolio in a sandboxed preview. Optional original game fields reuse the existing save format. Client contracts retain their settlement rules.
+
+A launch posts opening sales and six weekly payments. Loyalty locks at funding and increases opening sales by at most 80 copies. A tournament advances two days, including other jobs and expenses. Unit coverage includes cancellation, funding limits, revenue timing, duplicate actions, fan carryover and deterministic replay. The browser campaign covers launch, tournament, mobile reload and the cabinet selector. Provider calls use fixtures.
+
+The sales and reviews are simulated. The two genres use existing game templates. Tournaments change the audience and preserve the approved game. Free-text product edits, product patches and long-run tuning remain future work.
+
 ## HS-122 and HS-123 · Studio floor and specialist branches
 
 The room fills the play area. Client dialogue, the monitor, phone and pinboard lead to work, while the journal holds season results, hiring, branch reviews and saved designs. Catches improve the forecast and settlement by raising quality two percentage points per catch, once a day up to three times. The harbor and studio react to play, with reduced motion support.

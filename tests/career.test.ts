@@ -1,3 +1,9 @@
+import {
+  arcadeOffer,
+  results,
+  boxOffice,
+  tournamentCost,
+} from "../packages/core/src/arcade.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { studioOffers } from "../extensions/base/offers.ts";
@@ -57,6 +63,9 @@ function career() {
     act({
       type: "accept_contract",
       briefId: offer.briefId,
+      ...(offer.briefId.startsWith("arcade.")
+        ? { originalTitle: offer.title }
+        : {}),
       allocation: craft ? "craft" : "balanced",
     });
     const projectId = activeProject(state)!.id;
@@ -287,5 +296,101 @@ test("long builds stop awarding boosts after three distinct days", () => {
   assert.equal(activeProject(c.state)!.status, "developing");
   assert.equal(allocationPreview(c.state, projectId).projectedQualityBps, 9600);
   c.reject({ type: "squash_bug", day: c.state.day, projectId });
+  assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
+});
+
+test("owned arcade releases pay on opening and six anniversaries, once each", () => {
+  const c = career();
+  const fund: StudioAction = {
+    type: "accept_contract",
+    briefId: arcadeOffer(c.state, catalog, "games").briefId,
+    originalTitle: "Catch Me",
+  };
+  c.reject(fund);
+  for (const job of catalog) c.ship(job);
+  c.reject(fund);
+  const offer = arcadeOffer(c.state, catalog, "games");
+  c.reject({ ...fund, briefId: offer.briefId, originalTitle: "<script>" });
+  c.reject({ ...fund, briefId: offer.briefId, originalTitle: "" });
+  c.reject({ ...fund, briefId: offer.briefId, specialist: "qa" });
+  c.reject({ ...fund, briefId: catalog[0].briefId });
+  const before = c.state.ledger.length;
+  c.ship({ ...offer, title: "Pier Chase" });
+  const p = c.state.projects.at(-1)!;
+  assert.equal(p.path, "original");
+  assert.equal(p.feeCents, 0);
+  const entries = c.state.ledger.slice(before);
+  assert.equal(entries[0].cents, -125000);
+  assert.ok(!entries.some((e) => ["deposit", "settlement"].includes(e.type)));
+  const opening = results(c.state, p);
+  assert.equal(opening.sales.length, 1);
+  assert.ok(opening.fans > 0);
+  assert.equal(opening.next, c.state.day + 7);
+  const event: StudioAction = { type: "host_tournament", projectId: p.id };
+  c.act({ type: "accept_contract", briefId: c.offers[0].briefId });
+  c.reject(event);
+  c.act({ type: "cancel_contract", projectId: activeProject(c.state)!.id });
+  c.act(event);
+  c.reject(event);
+  const current = c.state.projects.find((j) => j.id === p.id)!;
+  assert.equal(c.state.day, p.original!.launchDay! + 2);
+  assert.equal(
+    results(c.state, current).profit,
+    opening.profit - tournamentCost,
+  );
+  for (let i = 0; i < 8; i++) c.act({ type: "advance_week" });
+  const final = results(c.state, current);
+  assert.equal(final.sales.length, 7);
+  assert.equal(final.next, null);
+  assert.ok(
+    final.sales[1].cents > boxOffice(c.state.seed, p, final.sales[1].day),
+  );
+  assert.equal(
+    final.sales[3].cents,
+    boxOffice(c.state.seed, p, final.sales[3].day),
+  );
+  assert.equal(season(c.state).total, 0);
+  assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
+});
+test("a cancelled original forfeits its budget and never generates royalties", () => {
+  const c = career();
+  for (const job of catalog) c.ship(job);
+  const offer = arcadeOffer(c.state, catalog, "puzzle");
+  const action: StudioAction = {
+    type: "accept_contract",
+    briefId: offer.briefId,
+    originalTitle: "Logic Pond",
+  };
+  const poor = { ...c.state, openingCents: 0, ledger: [] };
+  assert.equal(reduceStudio(poor, action, catalog).ok, false);
+  c.act(action);
+  c.act({ type: "cancel_contract", projectId: activeProject(c.state)!.id });
+  c.reject(action);
+  c.act({ type: "advance_week" });
+  assert.equal(
+    c.state.ledger.filter(
+      (e) => e.type === "product_sale" || e.type === "refund",
+    ).length,
+    0,
+  );
+  assert.equal(
+    c.state.ledger.find((e) => e.sourceKey.startsWith("fund:"))!.cents,
+    -75000,
+  );
+});
+
+test("past fans carry over to a new launch while earlier sales remain unchanged", () => {
+  const c = career();
+  for (const job of catalog) c.ship(job);
+  c.ship(arcadeOffer(c.state, catalog, "puzzle"));
+  const first = c.state.projects.at(-1)!;
+  const initial = results(c.state, first);
+  const base = boxOffice(c.state.seed, first, first.original!.launchDay!);
+  assert.equal(first.original!.returning, 0);
+  c.ship(arcadeOffer(c.state, catalog, "games"));
+  const second = c.state.projects.at(-1)!;
+  assert.equal(second.original!.returning, Math.floor(initial.fans / 10));
+  assert.ok(second.original!.returning > 0);
+  assert.equal(results(c.state, first).sales[0].cents, base);
   assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
 });

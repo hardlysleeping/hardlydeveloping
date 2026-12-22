@@ -728,10 +728,11 @@ test("drawer shell source keeps keyboard, panels, no JSON dumps and M1 parity", 
     "Advance week",
     "Create starter &amp; review",
     "Deliver &amp; settle",
+    "Launch in arcade",
     "Export ZIP",
     "Download ZIP again",
   ]) {
-    assert.match(studioSource, new RegExp(label));
+    assert.match(studioSource.replace(/\s+/g, " "), new RegExp(label));
   }
   for (const selector of [
     'data-testid="cash"',

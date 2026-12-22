@@ -4,6 +4,11 @@
   import { market } from "../../../../extensions/weekend-market/index.ts";
   import { studioOffers } from "../../../../extensions/base/offers.ts";
   import Skyline from "./Skyline.svelte";
+  import Arcade from "./Arcade.svelte";
+  import {
+    genres,
+    results as gameResults,
+  } from "../../../../packages/core/src/arcade.ts";
   import City from "./City.svelte";
   import { STARTER_STAFF } from "../renderers/scene.ts";
   import { properties } from "../../../../packages/core/src/city.ts";
@@ -102,6 +107,17 @@
   let saveId = $state("save_main");
   let studio = $state<StudioState | null>(null);
   let cityOpen = $state(false);
+  let arcade = $state<"launch" | "browse" | null>(null);
+  async function loadRelease(id: string) {
+    const saved = await portfolio?.getVersion(id);
+    if (!saved) throw Error("Release missing");
+    return buildPreviewDocument(saved.files);
+  }
+  function openArcade() {
+    journal?.close();
+    error = "";
+    arcade = "browse";
+  }
   let journal = $state<HTMLDialogElement>();
   let journalOpen = $state(false);
   const branches = $derived(studio ? branchJobs(studio) : []);
@@ -148,6 +164,7 @@
     );
   }
   function publicBrief(id: string) {
+    if (id.startsWith("arcade.")) return "city." + id.slice(7).split("-")[0];
     if (id.startsWith("city.")) return id.split("-")[0];
     if (id.startsWith("circuit."))
       return catalog[Number(id.split("-")[2])]?.briefId;
@@ -666,6 +683,7 @@
     if (
       !state ||
       cityOpen ||
+      arcade ||
       journalOpen ||
       state.paused ||
       (!activeDeveloping && (active || !branchBuilding || branchReady))
@@ -801,7 +819,7 @@
   }
 
   function handleWindowKeydown(event: KeyboardEvent) {
-    if (viewer?.open || journalOpen || event.key !== "Escape") return;
+    if (arcade || viewer?.open || journalOpen || event.key !== "Escape") return;
     if (cityOpen && !drawerOpen) {
       cityOpen = false;
       return;
@@ -857,6 +875,16 @@
       if (!quiet) showMoment(studio, snapshot.studio, action);
       studio = snapshot.studio;
       revision = snapshot.revision;
+      if (action.type === "accept_contract" && action.originalTitle)
+        cityOpen = false;
+      if (
+        action.type === "deliver" &&
+        snapshot.studio.projects.find((p) => p.id === action.projectId)
+          ?.original
+      ) {
+        closePopup();
+        arcade = "launch";
+      }
       if (won) {
         closePopup();
         drawerOpen = false;
@@ -1189,8 +1217,22 @@
         <p class="notice" role="status">{notice}</p>
       {/if}
 
+      {#if arcade}
+        <Arcade
+          {studio}
+          {catalog}
+          {busy}
+          {error}
+          act={runAction}
+          close={() => (arcade = null)}
+          load={loadRelease}
+          launch={arcade === "launch"}
+          reduced={settings.reducedMotion}
+        />
+      {/if}
       {#if cityOpen}
         <City
+          {openArcade}
           {studio}
           {catalog}
           {session}
@@ -1288,6 +1330,11 @@
                 </button>
               </div>
               {#if activeDeveloping}{@render workMeter()}{/if}
+              {#if run.complete && !active}
+                <button class="arcade-sign" onclick={openArcade}>
+                  ★ Arcade
+                </button>
+              {/if}
               {#if branches.length}
                 <button class="branch-alert" onclick={showJournal}>
                   {branchReady
@@ -1528,8 +1575,13 @@
                     project.qualityBps / 100,
                   )}% quality
                   <p>
-                    {feedback?.delivery?.clientBubble.text ??
-                      "Your product is in the portfolio."}
+                    {project.original
+                      ? gameResults(studio, project).fans +
+                        " fans · " +
+                        formatCash(gameResults(studio, project).gross) +
+                        " sales"
+                      : (feedback?.delivery?.clientBubble.text ??
+                        "Your product is in the portfolio.")}
                   </p>
                 </div>
               {/if}
@@ -1649,7 +1701,9 @@
                   ? "Building"
                   : !active.artifactId
                     ? "Choose a design"
-                    : "Ready to ship"} · Due day {active.deadlineDay}
+                    : "Ready to ship"} · {active.original
+                  ? "Juniper Arcade"
+                  : "Due day " + active.deadlineDay}
               </small>
               <h2>{active.title}</h2>
               {#if active.status === "developing"}
@@ -1667,7 +1721,10 @@
                 </p>
                 <strong>
                   {forecast.projectedFinishDay - studio.day} days left to build ·
-                  {formatCash(forecast.projectedSettlementCents)} on delivery
+                  {active.original
+                    ? "Your own release"
+                    : formatCash(forecast.projectedSettlementCents) +
+                      " on delivery"}
                 </strong>
                 {#if change}
                   <div class="receipt">
@@ -1767,7 +1824,12 @@
                     (!quickWork.approveAction && !quickWork.deliverAction)}
                   onclick={shipChecked}
                 >
-                  Ship {active.title} · Collect {quickWork.balanceLabel}
+                  {active.original
+                    ? "Launch " + active.title
+                    : "Ship " +
+                      active.title +
+                      " · Collect " +
+                      quickWork.balanceLabel}
                 </button>
               {/if}
             {/if}
@@ -1782,7 +1844,10 @@
               <h2>Studio journal</h2>
               <button onclick={() => journal?.close()}>Back to room</button>
             </header>
-            {#if feedback && showFeedback && journalOpen}
+            {#if run.complete}<button onclick={openArcade}>
+                ★ Juniper Arcade · Fund or play a game
+              </button>{/if}
+            {#if feedback && showFeedback && journalOpen && !project?.original}
               <div
                 class="ship-feedback"
                 class:flop={feedback.outcome === "flop"}
@@ -2125,7 +2190,9 @@
     <div class="cue-space" role="status" aria-live="polite">
       {#if !moment && popup && activeDeveloping && project && studio}
         <span class="muted small">
-          Day {studio.day} · Due day {project.deadlineDay} · {sceneAllocation?.workPointsPerDay}
+          Day {studio.day} · {project.original
+            ? "Self-funded"
+            : "Due day " + project.deadlineDay} · {sceneAllocation?.workPointsPerDay}
           pts/day
         </span>
       {/if}
@@ -2353,8 +2420,8 @@
           </header>
           <p class="muted small">{allocationPopup.summaryLabel}</p>
           <p class="muted small">
-            Each pace trades work points per day against quality and deadline
-            risk. You can reallocate while a project is developing.
+            You can change pace during development. Faster builds trade quality
+            for an earlier release.
           </p>
           <div
             class="allocation-options"
@@ -2374,16 +2441,19 @@
                 }}
               >
                 <strong>{option.label}</strong>
-                <span>{option.description}</span>
+                {#if option.arcadeDemand === undefined}<span>
+                    {option.description}
+                  </span>{/if}
                 <span>
                   {option.workPointsPerDay} pts/day · quality {option.qualityPercent}%
-                  · deadline risk {option.deadlineRiskLabel}
+                  {#if option.arcadeDemand === undefined}· deadline risk {option.deadlineRiskLabel}{/if}
                 </span>
                 <span>
-                  Finish day {option.projectedFinishDay} · settles {option.projectedSettlementLabel}{option.projectedLateDays >
-                  0
-                    ? ` · ${option.projectedLateDays} late`
-                    : ""}
+                  Finish day {option.projectedFinishDay} · {#if option.arcadeDemand !== undefined}{option.arcadeDemand}%
+                    demand{:else}settles {option.projectedSettlementLabel}{option.projectedLateDays >
+                    0
+                      ? ` · ${option.projectedLateDays} late`
+                      : ""}{/if}
                 </span>
               </button>
             {/each}
@@ -2498,12 +2568,18 @@
                   <small>{workPopup.statusLabel} · {current.kind}</small>
                   <h3>{current.title}</h3>
                 </div>
-                <strong class="fee">{formatCash(current.feeCents)}</strong>
+                <strong class="fee">
+                  {current.original
+                    ? "Self-funded"
+                    : formatCash(current.feeCents)}
+                </strong>
               </div>
               <p>{current.clientName}. {current.clientPriority}</p>
               <details class="scope" open={current.status === "developing"}>
                 <summary>
-                  Brief &amp; scope · Due day {current.deadlineDay}
+                  {current.original
+                    ? "Release plan"
+                    : "Brief & scope · Due day " + current.deadlineDay}
                 </summary>
                 <dl class="facts">
                   <div>
@@ -2526,18 +2602,27 @@
                     <dt>Accepted day</dt>
                     <dd>Day {current.acceptedDay}</dd>
                   </div>
-                  <div>
-                    <dt>Deadline</dt>
-                    <dd>{workPopup.deadlineLabel}</dd>
-                  </div>
-                  <div>
-                    <dt>Deposit received</dt>
-                    <dd>{formatCash(current.depositCents)}</dd>
-                  </div>
-                  <div>
-                    <dt>Balance on delivery</dt>
-                    <dd>{workPopup.balanceLabel}</dd>
-                  </div>
+                  {#if current.original}
+                    <div>
+                      <dt>Funded</dt>
+                      <dd>
+                        {formatCash(genres[current.original.genre].budget)}
+                      </dd>
+                    </div>
+                  {:else}
+                    <div>
+                      <dt>Deadline</dt>
+                      <dd>{workPopup.deadlineLabel}</dd>
+                    </div>
+                    <div>
+                      <dt>Deposit received</dt>
+                      <dd>{formatCash(current.depositCents)}</dd>
+                    </div>
+                    <div>
+                      <dt>Balance on delivery</dt>
+                      <dd>{workPopup.balanceLabel}</dd>
+                    </div>
+                  {/if}
                 </dl>
                 {#if workPopup.allocationSummaryLabel}
                   <p class="muted small">
@@ -2582,7 +2667,10 @@
                       disabled={busy}
                       onclick={confirmCancel}
                     >
-                      Confirm cancel · refund {formatCash(current.depositCents)}
+                      {current.original
+                        ? "Confirm cancellation · lose budget"
+                        : "Confirm cancel · refund " +
+                          formatCash(current.depositCents)}
                     </button>
                     <button
                       class="secondary"
@@ -2598,12 +2686,14 @@
                       disabled={busy}
                       onclick={armCancel}
                     >
-                      Cancel contract
+                      {current.original ? "Cancel game" : "Cancel contract"}
                     </button>
                   {/if}
                 </div>
                 <p class="muted small">
-                  Cancelling refunds the deposit. Resume to work automatically,
+                  {current.original
+                    ? "Cancelling forfeits your budget."
+                    : "Cancelling refunds the deposit."} Resume to work automatically,
                   or step through one day at a time.
                 </p>
               {:else if current.status === "review"}
@@ -2667,7 +2757,11 @@
                 <div class="review-block">
                   <h3>Approved {current.approvedVersionId}</h3>
                   <p class="muted small">
-                    Deliver this version to receive {workPopup.balanceLabel}.
+                    {current.original
+                      ? "Launch this version in Juniper Arcade."
+                      : "Deliver this version to receive " +
+                        workPopup.balanceLabel +
+                        "."}
                   </p>
                   <div class="actions">
                     <button
@@ -2675,17 +2769,22 @@
                       disabled={busy || !workPopup.deliverAction}
                       onclick={deliverProject}
                     >
-                      Deliver &amp; settle {workPopup.balanceLabel}
+                      {#if current.original}Launch in arcade{:else}Deliver &amp;
+                        settle {workPopup.balanceLabel}{/if}
                     </button>
                   </div>
                 </div>
               {:else if current.status === "delivered"}
                 <div class="review-block">
-                  <h3>Delivered &amp; settled</h3>
+                  <h3>
+                    {current.original
+                      ? "Live at Juniper Arcade"
+                      : "Delivered & settled"}
+                  </h3>
                   <button onclick={() => switchPopup({ id: "offers" })}>
                     Choose next commission
                   </button>
-                  {#if feedback?.delivery}
+                  {#if feedback?.delivery && !current.original}
                     <div class="receipt">
                       <strong>{feedback.score?.label}</strong>
                       <p>{feedback.delivery.clientBubble.text}</p>
@@ -2695,8 +2794,9 @@
                 </div>
               {:else if current.status === "cancelled"}
                 <p class="muted small">
-                  Contract cancelled. The deposit was refunded in the ledger;
-                  the portfolio copy is unchanged.
+                  {current.original
+                    ? "Game cancelled. The production budget was spent."
+                    : "Contract cancelled. The deposit was refunded in the ledger. The portfolio copy is unchanged."}
                 </p>
               {/if}
             </section>
@@ -4442,6 +4542,26 @@
   .journal::backdrop {
     background: #1617359c;
     backdrop-filter: blur(4px);
+  }
+  .arcade-sign {
+    position: absolute;
+    top: 53%;
+    left: 3%;
+    padding: 9px 11px;
+    color: #ffe480;
+    background: #392755;
+    border: 3px solid #f290b1;
+    border-radius: 12px;
+    box-shadow: 0 4px 0 #201936;
+    font-weight: 900;
+  }
+  @media (max-width: 640px) {
+    .arcade-sign {
+      top: 74%;
+      left: 8px;
+      font-size: 11px;
+      padding: 7px;
+    }
   }
   .branch-alert {
     position: absolute;

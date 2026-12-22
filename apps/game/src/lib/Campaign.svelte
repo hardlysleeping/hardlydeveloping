@@ -65,8 +65,8 @@
   </div>
   <h2 id="finish-title">First portfolio complete!</h2>
   <p>
-    City businesses and seasonal contracts are open. Visit the city to buy a
-    company or build on a vacant lot.
+    Fund your own game at Juniper Arcade, take seasonal contracts or open a
+    business in the city.
   </p>
   <div class="score">
     <strong>{formatCash(run.earned)} earned</strong><strong>

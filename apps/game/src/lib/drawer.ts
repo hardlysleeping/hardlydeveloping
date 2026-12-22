@@ -1,4 +1,9 @@
 import {
+  genres,
+  results as gameResults,
+} from "../../../../packages/core/src/arcade.ts";
+import { demand } from "../../../../packages/core/src/city.ts";
+import {
   CONTRACT_DEPOSIT_BASIS_POINTS,
   PRODUCTION_ALLOCATIONS,
   activeProject,
@@ -188,6 +193,7 @@ export function deliveryBalance(
 ): number {
   if (project.status !== "delivered")
     return allocationPreview(state, project.id).projectedSettlementCents;
+  if (project.original) return gameResults(state, project).gross;
   const key = `company:${state.companyId}:contract:${project.contractId}:settlement`;
   return (
     state.ledger.find(
@@ -197,6 +203,16 @@ export function deliveryBalance(
 }
 
 function projectDetail(state: StudioState, project: StudioProject): string {
+  if (project.original) {
+    if (project.status === "developing")
+      return project.remainingWorkPoints + " work points left · Self-funded";
+    if (project.status === "accepted")
+      return "Ready to launch at Juniper Arcade.";
+    if (project.status === "cancelled")
+      return "Cancelled. The production budget was spent.";
+    if (project.status === "delivered")
+      return formatCash(gameResults(state, project).gross) + " in arcade sales";
+  }
   if (project.status === "developing") {
     return `${project.remainingWorkPoints} of ${project.workPoints} work points left · due day ${project.deadlineDay}.`;
   }
@@ -260,8 +276,10 @@ export function buildBoardModel(
       stageLabel: stage.stageLabel,
       statusLabel: statusLabel(project.status),
       workLabel: `${project.work.spent} / ${project.workPoints} pts`,
-      feeLabel: formatCash(project.feeCents),
-      deadlineLabel: `Day ${project.deadlineDay}`,
+      feeLabel: project.original ? "Self-funded" : formatCash(project.feeCents),
+      deadlineLabel: project.original
+        ? "No deadline"
+        : `Day ${project.deadlineDay}`,
       detail: projectDetail(state, project),
     };
   });
@@ -309,6 +327,7 @@ export type WorkAllocationOption = Readonly<{
   projectedFinishDay: number;
   projectedLateDays: number;
   projectedSettlementLabel: string;
+  arcadeDemand?: number;
   current: boolean;
   action: StudioAction | null;
 }>;
@@ -402,8 +421,10 @@ function buildWorkJob(state: StudioState, project: StudioProject): WorkJob {
     remainingPoints,
     estimatedDays,
     remainingLabel,
-    deadlineLabel: deadlineLabel(state, project),
-    overdue: state.day > project.deadlineDay,
+    deadlineLabel: project.original
+      ? "No deadline"
+      : deadlineLabel(state, project),
+    overdue: !project.original && state.day > project.deadlineDay,
   };
 }
 
@@ -431,6 +452,15 @@ function buildAllocationModel(
         projectedFinishDay: preview.projectedFinishDay,
         projectedLateDays: preview.projectedLateDays,
         projectedSettlementLabel: formatCash(preview.projectedSettlementCents),
+        ...(project.original
+          ? {
+              arcadeDemand: demand(
+                state.seed,
+                Math.ceil(preview.projectedFinishDay / 7),
+                genres[project.original.genre].market,
+              ),
+            }
+          : {}),
         current: preview.isCurrent,
         action:
           canReallocate && !preview.isCurrent
@@ -450,7 +480,9 @@ function buildAllocationModel(
     currentId: profile.id,
     currentLabel: profile.label,
     canReallocate,
-    summaryLabel: `${profile.label} · ${profile.workPointsPerDay} pts/day · quality ${qualityPercent}% · deadline risk ${currentPreview.deadlineRiskLabel}`,
+    summaryLabel: project.original
+      ? `Arcade · ${profile.label} · quality ${qualityPercent}%`
+      : `${profile.label} · ${profile.workPointsPerDay} pts/day · quality ${qualityPercent}% · deadline risk ${currentPreview.deadlineRiskLabel}`,
     options: Object.freeze(options),
   });
 }
@@ -534,9 +566,15 @@ function cancelDecision(project: StudioProject): DecisionItem {
     kindLabel: "Cancel",
     title: project.title,
     primaryLabel: "Cancel contract",
-    confirmLabel: `Confirm cancel · refund ${deposit}`,
-    reason: `Refund the ${deposit} deposit and end ${project.title}.`,
-    consequence: `Returns the ${deposit} deposit in the ledger and closes this contract.`,
+    confirmLabel: project.original
+      ? "Confirm cancel · budget lost"
+      : `Confirm cancel · refund ${deposit}`,
+    reason: project.original
+      ? "Stop work on " + project.title + "."
+      : `Refund the ${deposit} deposit and end ${project.title}.`,
+    consequence: project.original
+      ? "You lose the production budget."
+      : `Returns the ${deposit} deposit in the ledger and closes this contract.`,
     briefId: project.briefId,
     projectId: project.id,
     action: { type: "cancel_contract", projectId: project.id },
@@ -629,10 +667,14 @@ export function buildDecisionQueue(
       kind: "deliver",
       kindLabel: "Delivery",
       title: active.title,
-      primaryLabel: `Deliver & settle ${formatCash(balanceCents)}`,
+      primaryLabel: active.original
+        ? "Launch in arcade"
+        : `Deliver & settle ${formatCash(balanceCents)}`,
       confirmLabel: null,
       reason: `${active.approvedVersionId} is approved and pinned for ${active.clientName}.`,
-      consequence: `Posts the remaining ${formatCash(balanceCents)} balance and settles ${active.title} once.`,
+      consequence: active.original
+        ? "Start selling copies for six weeks."
+        : `Posts the remaining ${formatCash(balanceCents)} balance and settles ${active.title} once.`,
       briefId: active.briefId,
       projectId: active.id,
       action: {

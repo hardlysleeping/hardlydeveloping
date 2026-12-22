@@ -161,9 +161,13 @@ export type ShipFeedbackOptions = Readonly<{
 type Settlement = Readonly<{ cents: number; day: number | null }>;
 
 function settlementFor(state: StudioState, project: StudioProject): Settlement {
-  const sourceKey = `company:${state.companyId}:contract:${project.contractId}:settlement`;
+  const sourceKey = project.original
+    ? `arcade:${project.id}:${project.original.launchDay}`
+    : `company:${state.companyId}:contract:${project.contractId}:settlement`;
   const entry = state.ledger.find(
-    (item) => item.sourceKey === sourceKey && item.type === "settlement",
+    (item) =>
+      item.sourceKey === sourceKey &&
+      item.type === (project.original ? "product_sale" : "settlement"),
   );
   if (!entry) return Object.freeze({ cents: 0, day: null });
   return Object.freeze({
@@ -513,7 +517,7 @@ export function shipFeedback(
       ? settlementFor(state, project)
       : Object.freeze({ cents: 0, day: null as number | null });
   const lateDays =
-    phase === "delivered" && settlement.day !== null
+    phase === "delivered" && !project.original && settlement.day !== null
       ? Math.max(0, settlement.day - project.deadlineDay)
       : 0;
   const scoreValue =

@@ -33,6 +33,7 @@
     busy,
     act,
     leave,
+    openArcade,
   }: {
     studio: StudioState;
     catalog: StudioOffer[];
@@ -42,6 +43,7 @@
     busy: boolean;
     act: (a: StudioAction) => Promise<boolean>;
     leave: (id?: string) => void;
+    openArcade: () => void;
   } = $props();
   const blocks = [
     "games",
@@ -178,6 +180,16 @@
         {built.length} / 8 owned · {money(upkeep)}/wk costs
       </span>
     </header>
+    {#if unlocked}
+      {@const latest = studio.projects
+        .filter((p) => p.original?.launchDay)
+        .at(-1)}
+      <button class="arcade" onclick={openArcade}>
+        ★ Juniper Arcade · {latest
+          ? "Play " + latest.title
+          : "Fund your own game"} ▶
+      </button>
+    {/if}
     <div class="map">
       <svg
         class="streets"
@@ -725,6 +737,14 @@
   }
   footer {
     margin-top: 14px;
+  }
+  button.arcade {
+    width: 100%;
+    background: #372451;
+    color: #ffdf85;
+    border: 3px solid #fa96b5;
+    margin-bottom: 12px;
+    overflow-wrap: anywhere;
   }
   .map {
     position: relative;

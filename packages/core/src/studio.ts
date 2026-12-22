@@ -1,4 +1,16 @@
 import {
+  arcadeOffer,
+  returningFans,
+  validTitle,
+  genres,
+  validOriginal,
+  boxOffice,
+  tournamentCost,
+  tournamentDays,
+  salesWeeks,
+  type Original,
+} from "./arcade.ts";
+import {
   buildingKey,
   properties,
   sectors,
@@ -223,7 +235,8 @@ export type StudioProject = {
   audience: string;
   need: string;
   constraints: string[];
-  path: "contract";
+  path: "contract" | "original";
+  original?: Original;
   status: StudioProjectStatus;
   briefRevision: number;
   recipeId: string;
@@ -275,6 +288,7 @@ export type StudioAction =
   | {
       type: "accept_contract";
       briefId: string;
+      originalTitle?: string;
       optionalFeatureIds?: string[];
       allocation?: StudioAllocationId;
       specialist?: SpecialistId;
@@ -284,6 +298,7 @@ export type StudioAction =
       projectId: string;
       allocation: StudioAllocationId;
     }
+  | { type: "host_tournament"; projectId: string }
   | { type: "squash_bug"; projectId: string; day: number }
   | { type: "take_review"; projectId: string }
   | { type: "acquire"; building: string; blueprint?: Blueprint }
@@ -518,6 +533,8 @@ export function stateProblem(state: unknown): string | null {
   for (const project of state.projects) {
     if (!isRecord(project) || typeof project.id !== "string")
       return "state.projects contain malformed projects";
+    if (!validOriginal(project, Number(state.day)))
+      return "Invalid arcade game";
     if (
       project.catches !== undefined &&
       (!Array.isArray(project.catches) ||
@@ -957,6 +974,26 @@ function makeLedgerEntry(
   };
 }
 
+function postSales(
+  state: StudioState,
+  project: StudioProject,
+  ledger: StudioLedgerEntry[],
+) {
+  const cents = boxOffice(state.seed, project, state.day);
+  if (!cents) return;
+  const key = "arcade:" + project.id + ":" + state.day;
+  ledger.push(
+    makeLedgerEntry(
+      state,
+      "led_sales_" + project.id + "_" + state.day,
+      "product_sale",
+      cents,
+      key,
+      project.title + " · arcade sales",
+    ),
+  );
+}
+
 function tickDays(state: StudioState, days: number): StudioState {
   let next = state;
   for (let step = 0; step < days; step++) {
@@ -994,6 +1031,9 @@ function tickDays(state: StudioState, days: number): StudioState {
       };
     });
     const ledger = [...next.ledger];
+    for (const p of projects)
+      if (p.original?.launchDay)
+        postSales({ ...next, day: nextDay, week: nextWeek }, p, ledger);
     let lastWeeklyTickWeek = next.lastWeeklyTickWeek;
     if (nextWeek > lastWeeklyTickWeek) {
       for (let week = lastWeeklyTickWeek + 1; week <= nextWeek; week++) {
@@ -1412,11 +1452,64 @@ export function reduceStudio(
     return { ok: true, state: next };
   }
 
+  if (action.type === "host_tournament") {
+    if (
+      !hasOnlyKeys(action, ["type", "projectId"]) ||
+      !isNonEmptyString(action.projectId)
+    )
+      return reject(state, "malformed_action", "Choose a game");
+    const p = findProject(state, action.projectId);
+    const o = p?.original;
+    if (
+      !p ||
+      !o?.launchDay ||
+      o.tournamentDay ||
+      activeProject(state) ||
+      state.day + tournamentDays > o.launchDay + salesWeeks * 7
+    )
+      return reject(
+        state,
+        "wrong_project_state",
+        "Use a free desk to host one tournament before the final payout",
+      );
+    if (cashCents(state) < tournamentCost)
+      return reject(
+        state,
+        "insufficient_cash",
+        "Not enough for tournament prizes",
+      );
+    const expense = makeLedgerEntry(
+      state,
+      "led_event_" + p.id,
+      "operating",
+      -tournamentCost,
+      "event:" + p.id,
+      p.title + " · tournament prizes",
+    );
+    const advanced = tickDays(
+      {
+        ...state,
+        ledger: [...state.ledger, expense],
+        projects: state.projects.map((item) =>
+          item.id === p.id
+            ? {
+                ...p,
+                original: { ...o, tournamentDay: state.day + tournamentDays },
+              }
+            : item,
+        ),
+      },
+      tournamentDays,
+    );
+    return { ok: true, state: { ...advanced, paused: true } };
+  }
+
   if (action.type === "accept_contract") {
     if (
       !hasOnlyKeys(action, [
         "type",
         "briefId",
+        ...(Object.hasOwn(action, "originalTitle") ? ["originalTitle"] : []),
         ...(Object.hasOwn(action, "optionalFeatureIds")
           ? ["optionalFeatureIds"]
           : []),
@@ -1493,9 +1586,36 @@ export function reduceStudio(
         "Finish or cancel the current project before accepting another contract",
       );
     // Replay resolves rotating briefs from the original catalog at the same checkpoint.
-    const pool = seasonal(action.briefId)
-      ? marketOffers(state, offers)
-      : offers;
+    const original = action.briefId.startsWith("arcade.");
+    const genre: Original["genre"] = action.briefId.startsWith("arcade.puzzle-")
+      ? "puzzle"
+      : "games";
+    if (original) {
+      if (
+        !marketOpen(state, offers) ||
+        !offers.some((o) => o.kind === "game") ||
+        !validTitle(action.originalTitle) ||
+        optionalIds.length ||
+        hire
+      )
+        return reject(
+          state,
+          "invalid_scope",
+          "Complete your first portfolio and choose a game title",
+        );
+      if (cashCents(state) < genres[genre].budget)
+        return reject(
+          state,
+          "insufficient_cash",
+          "Not enough to fund this game",
+        );
+    } else if (Object.hasOwn(action, "originalTitle"))
+      return reject(state, "invalid_scope", "Only original games can be named");
+    const pool = original
+      ? [arcadeOffer(state, offers, genre)]
+      : seasonal(action.briefId)
+        ? marketOffers(state, offers)
+        : offers;
     const offer = pool.find((item) => item.briefId === action.briefId);
     if (!offer) return reject(state, "unknown_brief", "Unknown brief");
     const optionalFeatures: StudioFeature[] = [];
@@ -1523,7 +1643,10 @@ export function reduceStudio(
         0,
       ) +
       selectedOptional.reduce((sum, feature) => sum + feature.workPoints, 0);
-    if (!isSafeInt(workPoints, 1) || !isSafeInt(offer.feeCents, 1))
+    if (
+      !isSafeInt(workPoints, 1) ||
+      !isSafeInt(offer.feeCents, original ? 0 : 1)
+    )
       return reject(state, "invalid_scope", "Offer costs are invalid");
     const seq = state.nextId;
     const briefSlug = slug(offer.briefId) || "brief";
@@ -1533,6 +1656,17 @@ export function reduceStudio(
       (offer.feeCents * CONTRACT_DEPOSIT_BASIS_POINTS) / 10000,
     );
     const ledger = [...state.ledger];
+    if (original)
+      ledger.push(
+        makeLedgerEntry(
+          state,
+          "led_fund_" + seq,
+          "operating",
+          -genres[genre].budget,
+          "fund:" + projectId,
+          action.originalTitle + " · production budget",
+        ),
+      );
     if (depositCents > 0) {
       const sourceKey = `company:${state.companyId}:contract:${contractId}:deposit`;
       if (ledger.some((entry) => entry.sourceKey === sourceKey))
@@ -1555,13 +1689,21 @@ export function reduceStudio(
       briefId: offer.briefId,
       categoryId: offer.categoryId,
       kind: offer.kind,
-      title: offer.title,
+      title: original ? action.originalTitle! : offer.title,
       clientName: offer.client,
       clientPriority: offer.clientPriority,
       audience: offer.audience,
       need: offer.need,
       constraints: [...offer.constraints],
-      path: "contract",
+      path: original ? "original" : "contract",
+      ...(original
+        ? {
+            original: {
+              genre,
+              returning: returningFans(state, genre),
+            } satisfies Original,
+          }
+        : {}),
       status: "developing",
       briefRevision: 1,
       recipeId: offer.briefId,
@@ -1818,12 +1960,21 @@ export function reduceStudio(
       item.id === project.id
         ? {
             ...item,
+            ...(project.original
+              ? { original: { ...project.original, launchDay: state.day } }
+              : {}),
             status: "delivered" as const,
             contractStatus: "settled" as const,
             settlementKey,
           }
         : item,
     );
+    if (project.original)
+      postSales(
+        state,
+        nextProjects.find((p) => p.id === project.id)!,
+        ledger,
+      );
     if (seasonal(project.briefId)) {
       const after = { ...state, projects: nextProjects, ledger };
       const count = season(after).total;

@@ -23,6 +23,13 @@ export function studioMoment(
       : 0;
   const parts: string[] = [];
   if (after.day !== before.day) parts.push(`Day ${after.day}`);
+  if (
+    after.day !== before.day &&
+    after.ledger
+      .slice(before.ledger.length)
+      .some((e) => e.type === "product_sale")
+  )
+    parts.push("Arcade payday");
   if (points > 0) parts.push(`+${points} work`);
   if (prior?.status === "developing" && project?.status === "review")
     parts.push("Ready for review");
@@ -43,10 +50,10 @@ export function studioMoment(
       parts.push("Extra work approved");
       break;
     case "accept_contract":
-      parts.push("Deposit received");
+      parts.push(action.originalTitle ? "Game funded" : "Deposit received");
       break;
     case "cancel_contract":
-      parts.push("Deposit refunded");
+      parts.push(prior?.original ? "Game cancelled" : "Deposit refunded");
       break;
     case "buy_room_prop":
       parts.push("Plant added");
@@ -71,7 +78,7 @@ export function studioMoment(
       parts.push("Approved");
       break;
     case "deliver":
-      parts.push("Delivered");
+      parts.push(project?.original ? "Opening sales" : "Delivered");
       if (after.ledger.at(-1)?.type === "adjustment")
         parts.push(after.ledger.at(-1)!.memo);
       break;

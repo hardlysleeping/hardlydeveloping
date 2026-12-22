@@ -148,10 +148,11 @@
     tabindex="-1"
     onclick={onclose}
   ></button>
-  <section
+  <div
     class="drawer"
     id="management-drawer"
     role="dialog"
+    tabindex="-1"
     aria-modal="true"
     aria-labelledby="drawer-title"
     bind:this={dialogEl}
@@ -175,6 +176,7 @@
     <div
       class="drawer-tabs"
       role="tablist"
+      tabindex="-1"
       aria-label="Management panels"
       onkeydown={handleTabKeydown}
     >
@@ -423,8 +425,8 @@
             {@const allocation = work.allocation}
             <p class="small">{allocation.summaryLabel}</p>
             <p class="muted small">
-              Each pace trades work points per day against quality and deadline
-              risk. You can reallocate while a project is developing.
+              You can change pace during development. Faster builds trade
+              quality for an earlier release.
             </p>
             <div
               class="choice-row"
@@ -444,13 +446,14 @@
                   <strong>{option.label}</strong>
                   <span>
                     {option.workPointsPerDay} pts/day · quality {option.qualityPercent}%
-                    · deadline risk {option.deadlineRiskLabel}
+                    {#if option.arcadeDemand === undefined}· deadline risk {option.deadlineRiskLabel}{/if}
                   </span>
                   <span>
-                    Finish day {option.projectedFinishDay} · settles {option.projectedSettlementLabel}{option.projectedLateDays >
-                    0
-                      ? ` · ${option.projectedLateDays} late`
-                      : ""}
+                    Finish day {option.projectedFinishDay} · {#if option.arcadeDemand !== undefined}{option.arcadeDemand}%
+                      demand{:else}settles {option.projectedSettlementLabel}{option.projectedLateDays >
+                      0
+                        ? ` · ${option.projectedLateDays} late`
+                        : ""}{/if}
                   </span>
                 </button>
               {/each}
@@ -645,7 +648,7 @@
         </section>
       {/if}
     </div>
-  </section>
+  </div>
 </div>
 
 <style>
