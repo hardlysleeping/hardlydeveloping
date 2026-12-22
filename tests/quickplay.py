@@ -1,0 +1,71 @@
+"""Guided game, with a mock OpenAI-compatible Manifest endpoint."""
+from pathlib import Path
+import os
+import re
+import subprocess
+from playwright.sync_api import expect, sync_playwright
+
+server = subprocess.Popen(["node", "--input-type=module", "-e", """
+import {playServer} from './apps/gateway/src/play.ts';
+const endpoint="http://mock.invalid/v1/chat/completions";
+const server=playServer("mock-private-key",async(url,options)=>{
+  const body=JSON.parse(options.body);
+  if(url!==endpoint||options.headers.Authorization!=="Bearer mock-private-key"||
+     body.model!=="auto"||"thinking" in body||options.redirect!=="error")throw Error();
+  return Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify({
+    headline:"Good mornings start here",feature:"search",palette:"ocean"
+  })}}],usage:{total_tokens:44}});
+},endpoint);
+server.listen(0,'127.0.0.1',()=>console.log(server.address().port));
+"""], stdout=subprocess.PIPE, text=True)
+try:
+    origin = "http://127.0.0.1:" + server.stdout.readline().strip()
+    Path("output/ui").mkdir(parents=True, exist_ok=True)
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.set_default_timeout(8000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(origin)
+        card = page.get_by_test_id("play-project")
+        expect(card).to_contain_text("Early Bird")
+        expect(page.locator(".connected")).to_contain_text("Manifest / auto")
+        assert "mock-private-key" not in page.content()
+        page.get_by_test_id("stage-phone").wait_for()
+        page.screenshot(path="output/ui/quick-start.png", animations="disabled")
+        card.get_by_role("button", name="Switch job").click()
+        expect(card).to_contain_text("Shift Notes")
+        page.reload()
+        card.get_by_role("button", name=re.compile("^Rush")).click()
+        expect(card).to_contain_text("$765")
+        card.get_by_role("button", name=re.compile("^Balanced")).click()
+        card.get_by_role("button", name=re.compile("^Build Early Bird")).click()
+        expect(page.get_by_test_id("cash")).to_have_text("$2,670")
+        sample = card.frame_locator('iframe[title="Design thumbnail"]')
+        expect(sample.get_by_test_id("hours")).to_be_visible()
+        card.get_by_role("button", name=re.compile("^B ·")).click()
+        expect(sample.get_by_role("button", name="Lowest price first")).to_be_visible()
+        card.get_by_role("button", name=re.compile("^A ·")).click()
+        card.get_by_role("button", name="Approve one paid Manifest call").click()
+        expect(card).to_contain_text("44 tokens")
+        page.reload()
+        expect(card).to_contain_text("Design A ready")
+        page.set_viewport_size({"width": 360, "height": 800})
+        assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+        page.screenshot(path="output/ui/quick-design.png", animations="disabled")
+        card.get_by_role("button", name="Try on monitor").click()
+        dialog = page.locator("dialog.viewer")
+        expect(dialog.frame_locator("iframe").locator(".tagline")).to_have_text("Good mornings start here")
+        dialog.get_by_role("button", name="Close").click()
+        card.get_by_role("button", name="Check design A").click()
+        card.get_by_role("button", name=re.compile("^Ship Early Bird")).click()
+        expect(card).to_contain_text("Early Bird shipped")
+        expect(card).to_contain_text("Shift Notes")
+        expect(page.get_by_test_id("cash")).to_have_text("$3,350")
+        assert not errors, errors
+        browser.close()
+finally:
+    server.terminate()
+    server.wait()
+print("Guided build, mock Manifest, design reload, preview, shipment and payout passed")

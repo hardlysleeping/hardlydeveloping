@@ -43,6 +43,8 @@
   import {
     activeProject,
     allocationPreview,
+    reduceStudio,
+    type StudioAllocationId,
     cashCents,
     currentProject,
     newStudio,
@@ -223,6 +225,65 @@
   let alternate = $state.raw<ArtifactVersionRecord | null>(null);
   let comparing = $state(false);
   let session = $state("");
+  let provider = $state("DeepSeek");
+  let quickPace = $state<StudioAllocationId>("balanced");
+  let pick = $state(0);
+  const fresh = $derived(
+    offers.filter(
+      (o) => !run.jobs.some((j) => j.id === o.briefId && j.version),
+    ),
+  );
+  const nextBrief = $derived(fresh[pick % fresh.length]);
+  const shortcuts = $derived.by(() => {
+    if (!studio || active || !nextBrief) return [];
+    const result = reduceStudio(
+      studio,
+      { type: "accept_contract", briefId: nextBrief.briefId },
+      catalog,
+    );
+    if (!result.ok) return [];
+    const running = activeProject(result.state)!;
+    return (["rush", "balanced", "craft"] as const).map((id) => {
+      const view = allocationPreview(result.state, running.id, id);
+      return {
+        id,
+        label: view.label,
+        days: view.projectedFinishDay - result.state.day,
+        late: view.projectedLateDays,
+        quality: Math.round(view.projectedQualityBps / 100),
+        pay: running.depositCents + view.projectedSettlementCents,
+      };
+    });
+  });
+  const quickWork = $derived(studio && active ? buildWorkPopup(studio) : null);
+  async function quickStart() {
+    if (!nextBrief || active) return;
+    if (
+      !(await runAction({
+        type: "accept_contract",
+        briefId: nextBrief.briefId,
+        allocation: quickPace,
+      }))
+    )
+      return;
+    pick = 0;
+    quickPace = "balanced";
+    if (studio?.paused) await runAction({ type: "set_paused", paused: false });
+  }
+  async function shipChecked() {
+    if (!studio || !active || request || busy) return;
+    const id = active.id;
+    const approval = quickWork?.approveAction;
+    if (approval && !(await runAction(approval))) return;
+    const job = activeProject(studio);
+    if (job?.id === id && job.approvedVersionId && job.status === "accepted") {
+      await runAction({
+        type: "deliver",
+        projectId: id,
+        versionId: job.approvedVersionId,
+      });
+    }
+  }
   let request = $state.raw<AbortController | null>(null);
   let design = $state.raw<{
     direction: "A" | "B";
@@ -276,7 +337,7 @@
       if (
         !raw ||
         !["A", "B"].includes(raw.direction) ||
-        raw.model !== "deepseek-flash" ||
+        !["auto", "deepseek-flash"].includes(raw.model) ||
         !/^job_[a-f0-9-]{36}$/.test(raw.id)
       )
         return;
@@ -302,7 +363,12 @@
   const previewDoc = $derived.by(() => {
     try {
       if (viewerVersion) return buildPreviewDocument(viewerVersion.files);
-      if (!viewing || !project || versionId || project.status === "cancelled")
+      if (
+        !project ||
+        (!viewing && project.status !== "review") ||
+        versionId ||
+        project.status === "cancelled"
+      )
         return "";
       const offer = acceptedOffer(project);
       if (!offer) return "";
@@ -335,7 +401,7 @@
     const id = "job_" + crypto.randomUUID();
     const target = project.id;
     const choice = direction;
-    designStatus = "DeepSeek is designing your product…";
+    designStatus = provider + " is designing your product…";
     try {
       const response = await fetch("/api/design", {
         method: "POST",
@@ -373,7 +439,10 @@
       if (request === controller)
         designStatus = controller.signal.aborted
           ? "Cancelled. Provider charges may still apply."
-          : "Design unavailable. Your existing version is safe.";
+          : e instanceof Error && e.message === "Request limit reached."
+            ? "Wait a few seconds before another request. The server allows 20 designs per session."
+            : provider +
+              " couldn’t return a usable design. You can still play and ship both local options.";
     } finally {
       if (request === controller) request = null;
     }
@@ -577,6 +646,11 @@
   });
 
   onMount(() => {
+    provider =
+      document.querySelector<HTMLMetaElement>('meta[name="studio-provider"]')
+        ?.content === "Manifest"
+        ? "Manifest"
+        : "DeepSeek";
     session =
       document.querySelector<HTMLMetaElement>('meta[name="studio-session"]')
         ?.content ?? "";
@@ -880,7 +954,7 @@
       alternate = other;
       design = null;
       saveDraft();
-      notice = `Committed ${versionId} for review.`;
+      notice = "";
     } catch (reason) {
       error = describeError(reason);
     } finally {
@@ -960,6 +1034,8 @@
       }));
       resetChoice();
       cityOpen = false;
+      pick = 0;
+      quickPace = "balanced";
       selectedOptional = {};
       moment = null;
       loadedVersion = null;
@@ -986,6 +1062,9 @@
       <div>
         <b class="brand">HardlyDeveloping</b>
         <span class="tag">{cityOpen ? "Port Juniper" : "Bedroom studio"}</span>
+        {#if session}<span class="connected">
+            ● {provider}{provider === "Manifest" ? " / auto" : ""}
+          </span>{/if}
       </div>
       <div class="top-actions">
         <button
@@ -1040,7 +1119,15 @@
         <div class="stat">
           <span>Day {studio.day} · Week {studio.week}</span>
           <strong>
-            {studio.paused || cityOpen ? "Paused" : `Playing ${studio.speed}×`}
+            {cityOpen
+              ? "City map"
+              : !active
+                ? "Open for work"
+                : active.status !== "developing"
+                  ? "Build ready"
+                  : studio.paused
+                    ? "Paused"
+                    : `Building ${studio.speed}×`}
           </strong>
           <small>
             {activeDeveloping
@@ -1064,6 +1151,7 @@
           {studio}
           {catalog}
           {session}
+          {provider}
           {busy}
           unlocked={run.complete}
           act={runAction}
@@ -1279,51 +1367,252 @@
                     <span>{stageModel.pinboard.sublabel}</span>
                   </button>
                 </div>
-                <div class="stage-time" role="group" aria-label="Time controls">
-                  <button
-                    class="chip"
-                    type="button"
-                    disabled={busy}
-                    aria-pressed={timeControls?.pausePressed}
-                    onclick={() => runAction(timeControls.pauseAction)}
+                {#if activeDeveloping}<div
+                    class="stage-time"
+                    role="group"
+                    aria-label="Time controls"
                   >
-                    {timeControls.pauseLabel}
-                  </button>
-                  {#each timeControls.speeds as option (option.speed)}
                     <button
                       class="chip"
-                      class:selected={option.pressed}
                       type="button"
                       disabled={busy}
-                      aria-pressed={option.pressed}
-                      onclick={() => runAction(option.action)}
+                      aria-pressed={timeControls?.pausePressed}
+                      onclick={() => runAction(timeControls.pauseAction)}
                     >
-                      {option.label}
+                      {timeControls.pauseLabel}
                     </button>
-                  {/each}
-                  <button
-                    class="chip"
-                    type="button"
-                    disabled={busy}
-                    onclick={() => runAction(timeControls.nextDayAction)}
-                  >
-                    Next day
-                  </button>
-                  <button
-                    class="chip"
-                    type="button"
-                    disabled={busy}
-                    onclick={() => runAction(timeControls.advanceWeekAction)}
-                  >
-                    Advance week
-                  </button>
-                </div>
+                    {#each timeControls.speeds as option (option.speed)}
+                      <button
+                        class="chip"
+                        class:selected={option.pressed}
+                        type="button"
+                        disabled={busy}
+                        aria-pressed={option.pressed}
+                        onclick={() => runAction(option.action)}
+                      >
+                        {option.label}
+                      </button>
+                    {/each}
+                    <button
+                      class="chip"
+                      type="button"
+                      disabled={busy}
+                      onclick={() => runAction(timeControls.nextDayAction)}
+                    >
+                      Next day
+                    </button>
+                    <button
+                      class="chip"
+                      type="button"
+                      disabled={busy}
+                      onclick={() => runAction(timeControls.advanceWeekAction)}
+                    >
+                      Advance week
+                    </button>
+                  </div>{/if}
               </div>
             </div>
           </section>
         </div>
 
         <div class="column">
+          <section
+            class="card desk-card"
+            aria-label="Play project"
+            data-testid="play-project"
+          >
+            {#if !active && nextBrief}
+              {#if project?.status === "delivered"}
+                <div class="receipt">
+                  <strong>✓ {project.title} shipped</strong> · {Math.round(
+                    project.qualityBps / 100,
+                  )}% quality
+                  <p>
+                    {feedback?.delivery?.clientBubble.text ??
+                      "Your product is in the portfolio."}
+                  </p>
+                </div>
+              {/if}
+              <div class="job-head">
+                <small>
+                  {!run.count
+                    ? "First job"
+                    : run.complete
+                      ? "New offer"
+                      : "Next job"} · {nextBrief.kind === "site"
+                    ? "Website"
+                    : nextBrief.kind === "game"
+                      ? "Game"
+                      : "App"}
+                </small><button
+                  class="ghost"
+                  disabled={busy}
+                  onclick={() => (pick = (pick + 1) % fresh.length)}
+                >
+                  Switch job →
+                </button>
+              </div>
+              {#key nextBrief.briefId}
+                <div class="job-copy">
+                  <h2>{nextBrief.title}</h2>
+                  <p>{nextBrief.need}</p>
+                </div>
+              {/key}
+              <strong>
+                Choose your pace · {nextBrief.days} days to deliver
+              </strong>
+              <div class="pace-picks">
+                {#each shortcuts as option (option.id)}
+                  <button
+                    class="chip"
+                    aria-pressed={quickPace === option.id}
+                    onclick={() => (quickPace = option.id)}
+                  >
+                    <b>{option.label}</b>
+                    <span>{option.days}d · {option.quality}%</span>
+                    <b>{formatCash(option.pay)}</b>
+                  </button>
+                {/each}
+              </div>
+              {@const selected = shortcuts.find((o) => o.id === quickPace)}
+              {#if selected}<p class="pace-note">
+                  {selected.late
+                    ? selected.late + " days late. Pay includes the penalty."
+                    : quickPace === "rush"
+                      ? "Finish sooner for less pay and lower quality."
+                      : quickPace === "craft"
+                        ? "Extra polish earns a bigger payout."
+                        : "On time at full pay. You’ll pick the design next."}
+                </p>{/if}
+              <button class="go" disabled={busy} onclick={quickStart}>
+                Build {nextBrief.title} · {formatCash(
+                  selected?.pay ?? nextBrief.feeCents,
+                )}
+              </button>
+              <p class="hint">
+                Includes a {formatCash(Math.floor(nextBrief.feeCents / 5))} deposit
+                now. The rest comes when you ship.
+              </p>
+            {:else if active && quickWork}
+              <small>
+                {active.status === "developing"
+                  ? "Building"
+                  : !active.artifactId
+                    ? "Choose a design"
+                    : "Ready to ship"} · Due day {active.deadlineDay}
+              </small>
+              <h2>{active.title}</h2>
+              {#if active.status === "developing"}
+                {@const change = changeRequest(active)}
+                {@const forecast = allocationPreview(studio, active.id)}
+                <p>{active.need}</p>
+                <strong>
+                  {forecast.projectedFinishDay - studio.day} days left to build ·
+                  {formatCash(forecast.projectedSettlementCents)} on delivery
+                </strong>
+                {#if change}
+                  <div class="receipt">
+                    <strong>Client request · +{formatCash(change.fee)}</strong>
+                    <p>{change.feature.requirement}</p>
+                    <p>
+                      With this change you’ll finish on day {studio.day +
+                        Math.ceil(
+                          (active.remainingWorkPoints +
+                            change.feature.workPoints) /
+                            forecast.workPointsPerDay,
+                        )}.
+                    </p>
+                  </div>
+                  <button
+                    disabled={busy}
+                    onclick={async () => {
+                      if (
+                        (await runAction({
+                          type: "accept_change",
+                          projectId: active.id,
+                        })) &&
+                        studio?.paused
+                      )
+                        await runAction({ type: "set_paused", paused: false });
+                    }}
+                  >
+                    Accept extra work
+                  </button>
+                {/if}
+                <button
+                  class="go"
+                  disabled={busy}
+                  onclick={() => runAction(timeControls.pauseAction)}
+                >
+                  {studio.paused
+                    ? change
+                      ? "Keep original plan"
+                      : "Resume building"
+                    : "Pause building"}
+                </button>
+              {:else if !active.artifactId}
+                <p>Switch between A and B to see what changes.</p>
+                {#if !popup && !viewing && !cityOpen && previewDoc}
+                  <div class="sample">
+                    <iframe
+                      sandbox={PREVIEW_SANDBOX}
+                      srcdoc={previewDoc}
+                      tabindex="-1"
+                      title="Design thumbnail"
+                      referrerpolicy="no-referrer"
+                    ></iframe>
+                    <button
+                      aria-label="Open interactive design"
+                      onclick={() => {
+                        viewing = true;
+                        viewer?.showModal();
+                      }}
+                    >
+                      <span>Play {direction} ↗</span>
+                    </button>
+                  </div>
+                {/if}
+                {@render choices()}
+                <button
+                  class="go"
+                  disabled={busy || !!request}
+                  onclick={createStarterAndReview}
+                >
+                  Check design {direction} →
+                </button>
+              {:else}
+                <p>
+                  {active.review?.checks.filter((c) => c.result === "pass")
+                    .length} of {active.review?.checks.length} checks passed · {Math.round(
+                    active.qualityBps / 100,
+                  )}% quality
+                </p>
+                <div class="passed">
+                  {#each active.review?.checks ?? [] as check (check.id)}<span>
+                      {check.result === "pass" ? "✓" : "×"}
+                      {check.label}
+                    </span>{/each}
+                </div>
+                <button
+                  class="ghost"
+                  onclick={() => {
+                    viewing = true;
+                    viewer?.showModal();
+                  }}
+                >
+                  Play finished product
+                </button>
+                <button
+                  class="go"
+                  disabled={busy ||
+                    (!quickWork.approveAction && !quickWork.deliverAction)}
+                  onclick={shipChecked}
+                >
+                  Ship {active.title} · Collect {quickWork.balanceLabel}
+                </button>
+              {/if}
+            {/if}
+          </section>
           {#if run.complete}
             <section class="card growth" aria-label="Season">
               <small>
@@ -1425,58 +1714,6 @@
               <p>Your first pair of designs will appear here after review.</p>
             {/each}
           </dialog>
-          <section class="card desk-card" aria-label="Next move">
-            <small>Next move</small>
-            <h2>{stageModel.guide.headline}</h2>
-            <p>{stageModel.guide.detail}</p>
-            <div class="actions">
-              {#if stageModel.guide.actionTarget === "offers"}
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  aria-expanded={popup?.id === "offers"}
-                  onclick={(event) =>
-                    openPopup({ id: "offers" }, event.currentTarget)}
-                >
-                  {stageModel.guide.actionLabel}
-                </button>
-              {:else}
-                <button
-                  type="button"
-                  aria-haspopup="dialog"
-                  aria-expanded={popup?.id === "work" ||
-                    popup?.id === "allocation"}
-                  onclick={(event) =>
-                    openPopup({ id: "work" }, event.currentTarget)}
-                >
-                  {stageModel.guide.actionLabel}
-                </button>
-              {/if}
-            </div>
-            {#if project && project.status !== "cancelled"}
-              <ol class="steps" aria-label="Commission milestones">
-                {#each ["Build", "Review", "Approve", "Deliver"] as step, i (step)}
-                  {@const index = [
-                    "developing",
-                    "review",
-                    "accepted",
-                    "delivered",
-                  ].indexOf(project.status)}
-                  <li
-                    class:done={i < index || index === 3}
-                    aria-current={i === index ? "step" : undefined}
-                  >
-                    <b>{i < index || index === 3 ? "✓" : i + 1}</b>{step}
-                  </li>
-                {/each}
-              </ol>
-            {:else}
-              <p class="muted small">
-                Your first deposit lands when you accept a brief. Try the
-                working starter on the desk monitor.
-              </p>
-            {/if}
-          </section>
           {#if feedback && showFeedback}
             <div
               class="ship-feedback"
@@ -1582,25 +1819,25 @@
         {/if}
       </div>
       {#if !viewing}
-        <details class="ai">
+        <details class="ai" open={provider === "Manifest"}>
           <summary>
-            DeepSeek · {design
+            {provider} · {design
               ? "Design " + design.direction + " ready"
               : session
                 ? "Design a feature"
                 : "Not configured"}
           </summary>
           {#if session || design}
-            {#if session}<p class="small">
-                Send the public template brief, audience and direction {direction}
-                for a tagline, palette and feature choice. One paid request · up to
-                200 output tokens · price unknown. Uses real API credits.
+            {#if session && !design}<p class="small">
+                Send the public brief and design {direction} to add a tagline, colors
+                and a feature. One request uses up to 200 output tokens. Provider
+                charges may apply.
               </p>
               {#if request}
                 <button onclick={() => request?.abort()}>Cancel request</button>
               {:else}
                 <button disabled={busy || !!design} onclick={generateDesign}>
-                  Approve one paid DeepSeek call
+                  Approve one paid {provider} call
                 </button>
               {/if}
             {/if}
@@ -1617,8 +1854,8 @@
               </button>{/if}
           {:else}
             <p class="small">
-              Start the private game server with DEEPSEEK_API_KEY to enable AI.
-              Both starter designs are free.
+              Run npm run play:manifest to use your OpenCode harness. Both
+              starter designs are free.
             </p>
           {/if}
         </details>
@@ -3300,38 +3537,6 @@
     border-left: 4px solid var(--accent);
     border-radius: 8px;
   }
-  .steps {
-    margin: 8px 0 0;
-    padding: 0;
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    list-style: none;
-    font-size: 12px;
-    text-align: center;
-  }
-  .steps b {
-    margin: 0 auto 5px;
-    display: grid;
-    place-items: center;
-    width: 30px;
-    height: 30px;
-    border: 1px solid var(--line);
-    border-radius: 50%;
-  }
-  .steps li[aria-current] b,
-  .steps li.done b {
-    background: var(--accent);
-    color: var(--on-accent);
-    animation: pop-in 200ms ease-out;
-  }
-  .scope {
-    margin-block: 12px;
-  }
-  .scope summary {
-    cursor: pointer;
-    font-weight: 700;
-    padding: 8px 0;
-  }
   .stage-anchor {
     display: grid;
     grid-template-columns: auto 1fr;
@@ -3382,8 +3587,131 @@
     font-size: clamp(22px, 2.3vw, 32px);
     line-height: 1.15;
   }
-  .desk-card .actions button {
+  .sample {
+    height: 156px;
+    position: relative;
+    overflow: hidden;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    background: var(--bg);
+  }
+  .sample iframe {
+    width: 166.67%;
+    max-width: none;
+    height: 280px;
+    border: none;
+    transform-origin: top left;
+    transform: scale(0.6);
+    pointer-events: none;
+  }
+  .sample button {
+    position: absolute;
+    inset: 0;
     width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-end;
+    background: transparent;
+    padding: 8px;
+  }
+  .sample button span {
+    padding: 6px 12px;
+    border-radius: 20px;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  .connected {
+    font-size: 12px;
+    color: var(--accent);
+    font-weight: 700;
+    margin-left: 6px;
+  }
+  .job-head,
+  .passed {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .job-head button {
+    font-size: 13px;
+    padding: 6px 9px;
+    min-height: 34px;
+  }
+  .desk-card {
+    gap: 12px;
+    padding: 18px;
+    box-shadow: 0 4px 0 var(--line);
+  }
+  .job-copy {
+    display: grid;
+    gap: 6px;
+    animation: pop-in 0.22s ease-out;
+  }
+  .pace-picks {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pace-picks button {
+    display: grid;
+    gap: 5px;
+    padding: 10px 2px;
+    justify-items: center;
+    font-size: 14px;
+  }
+  .pace-picks button[aria-pressed="true"] {
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    color: var(--fg);
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .pace-picks span,
+  .hint,
+  .pace-note,
+  .passed {
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .passed {
+    justify-content: flex-start;
+  }
+  .passed span {
+    padding: 5px 9px;
+    background: color-mix(in srgb, var(--accent) 12%, var(--panel));
+    border-radius: 8px;
+  }
+  .desk-card .go {
+    min-height: 50px;
+    font-size: 16px;
+    box-shadow: 0 4px 0 color-mix(in srgb, var(--accent) 62%, black);
+  }
+  .desk-card .receipt p {
+    font-size: 14px;
+  }
+  @media (max-width: 900px) {
+    .layout > .column {
+      display: contents;
+    }
+    .desk-card {
+      order: -1;
+    }
+    .layout {
+      gap: 12px;
+    }
+    .desk-card {
+      padding: 13px;
+      gap: 9px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .job-copy {
+      animation: none;
+    }
+  }
+  main[data-reduced-motion="true"] .job-copy {
+    animation: none;
   }
   .desk-card,
   .project-card,

@@ -3,6 +3,8 @@ import {
   sectors,
   puzzle,
 } from "../../../packages/core/src/city.ts";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
@@ -12,9 +14,40 @@ import {
   parseDesign,
 } from "../../../packages/artifacts/src/directions.ts";
 
-export function playServer(key = "", send: typeof fetch = fetch) {
+export async function manifestConnection(
+  file = join(homedir(), ".config", "opencode", "opencode.json"),
+) {
+  const config = JSON.parse(await readFile(file, "utf8"));
+  const { apiKey, baseURL } = config.provider?.harness?.options ?? {};
+  if (
+    typeof apiKey !== "string" ||
+    !apiKey.trim() ||
+    apiKey.startsWith("{") ||
+    typeof baseURL !== "string"
+  )
+    throw Error("OpenCode harness needs a URL and API key");
+  const url = new URL(baseURL);
+  if (
+    !["http:", "https:"].includes(url.protocol) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    throw Error("Invalid harness base URL");
+  return {
+    key: apiKey,
+    endpoint: url.href.replace(/\/+$/, "") + "/chat/completions",
+  };
+}
+
+export function playServer(
+  key = "",
+  send: typeof fetch = fetch,
+  harnessEndpoint?: string,
+) {
   const session = randomUUID();
-  const model = "deepseek-flash";
+  const model = harnessEndpoint ? "auto" : "deepseek-flash";
   const seen = new Set<string>();
   let active = false;
   let nextAllowed = 0;
@@ -56,7 +89,11 @@ export function playServer(key = "", send: typeof fetch = fetch) {
           html && key
             ? body.replace(
                 "</head>",
-                '<meta name="studio-session" content="' + session + '"></head>',
+                '<meta name="studio-session" content="' +
+                  session +
+                  '"><meta name="studio-provider" content="' +
+                  (harnessEndpoint ? "Manifest" : "DeepSeek") +
+                  '"></head>',
               )
             : body,
         );
@@ -123,7 +160,7 @@ export function playServer(key = "", send: typeof fetch = fetch) {
       res.on("close", () => cancelled.abort());
       try {
         const upstream = await send(
-          "https://api.deepseek.com/chat/completions",
+          harnessEndpoint ?? "https://api.deepseek.com/chat/completions",
           {
             method: "POST",
             redirect: "error",
@@ -138,7 +175,7 @@ export function playServer(key = "", send: typeof fetch = fetch) {
             body: JSON.stringify({
               model,
               max_tokens: 200,
-              thinking: { type: "disabled" },
+              ...(!harnessEndpoint ? { thinking: { type: "disabled" } } : {}),
               response_format: { type: "json_object" },
               messages: zoning
                 ? [
@@ -186,9 +223,13 @@ export function playServer(key = "", send: typeof fetch = fetch) {
         const result = JSON.parse(Buffer.concat(parts).toString());
         const choice = result.choices?.[0];
         if (choice?.finish_reason !== "stop") throw Error();
+        const content = choice.message.content
+          .trim()
+          .replace(/^```(?:json)?\s*/i, "")
+          .replace(/\s*```$/, "");
         const design = zoning
-          ? parseBlueprint(JSON.parse(choice.message.content))
-          : parseDesign(JSON.parse(choice.message.content), offer!.kind);
+          ? parseBlueprint(JSON.parse(content))
+          : parseDesign(JSON.parse(content), offer!.kind);
         const tokens = result.usage?.total_tokens;
         reply(200, {
           id: data.id,
@@ -209,7 +250,20 @@ export function playServer(key = "", send: typeof fetch = fetch) {
 }
 if (import.meta.main) {
   const port = Number(process.env.PORT || 4317);
-  playServer(process.env.DEEPSEEK_API_KEY).listen(port, "127.0.0.1", () =>
-    console.log("Play HardlyDeveloping at http://127.0.0.1:" + port),
+  const connection = process.argv.includes("--manifest")
+    ? await manifestConnection().catch(() => {
+        throw Error("Unable to load the OpenCode harness configuration.");
+      })
+    : undefined;
+  playServer(
+    connection?.key ?? process.env.DEEPSEEK_API_KEY,
+    fetch,
+    connection?.endpoint,
+  ).listen(port, "127.0.0.1", () =>
+    console.log(
+      "Play HardlyDeveloping at http://127.0.0.1:" +
+        port +
+        (connection ? " · Manifest / auto" : ""),
+    ),
   );
 }

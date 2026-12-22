@@ -2120,6 +2120,22 @@
     "status": "Done",
     "starter": "Planned",
     "order": 120
+  },
+  {
+    "id": "HS-121",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Guide a first shipment on the studio screen and support Manifest",
+    "depends": [
+      "HS-120"
+    ],
+    "work": "Show pay and quality before starting, automate production, preview both designs and ship after checks. Support the OpenCode harness from the private server.",
+    "accept": "Browser plays from offer to payout with a mocked OpenAI-compatible provider, restores the draft and preserves the detailed pinboard path.",
+    "area": "apps/game + apps/gateway",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 121
   }
 ]</script><script>
 const $=id=>document.getElementById(id),items=JSON.parse($('data').textContent),key='hs.board.v2.107',stages=['Foundation','First contract','Real product pipeline','Studio and market','Release','Expansions','Long-term systems'],states=['Backlog','Ready','In progress','Review','Blocked','Done']

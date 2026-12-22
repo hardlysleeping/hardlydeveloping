@@ -4,6 +4,14 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
+## HS-121 · Guided play and Manifest
+
+The studio suggests an unshipped job and previews three pace decisions with projected days, quality and total pay. Build starts work immediately. The team pauses for changes and stops at review. A sandboxed thumbnail follows A/B selection. Ship approves the checked version and collects its actual settlement. The existing phone and pinboard remain available.
+
+The optional Manifest launcher reads the existing OpenCode harness URL and key server-side and uses the OpenAI-compatible chat API with model auto. The configured harness accepted an authenticated model list request. No paid generation was run. Mock tests covered authorization, design restoration, preview and shipment. The same private URL served the updated UI. The release ZIP was checked for the absence of the configured key.
+
+Node 24 formatting, types, 143 unit tests, build, both Svelte checks and all three Chromium journeys passed. Remaining limits include provider-specific structured JSON behavior, the large Three.js chunk warning and one shared production slot. Next, playtest the new path with real players and refine the first hiring decision.
+
 ## HS-118 through HS-120 · Port Juniper
 
 The first four jobs now unlock rolling three-job seasons, bonuses, rank progression and new offers. A developer increases work per day, a tester improves quality and a producer adds time to future market jobs. Weekly payroll and building upkeep use integer cents. The first workday of a new market project pauses autoplay for a paid scope choice. Advancing a whole week can skip the request.

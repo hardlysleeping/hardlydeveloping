@@ -27,13 +27,14 @@ Extract this folder. In a terminal here, run node play.mjs with Node.js 24.
 Open http://127.0.0.1:4317 in a modern browser. No npm install is needed.
 Keep the terminal open while playing. Press Ctrl+C to stop.
 
-Choose a client on the phone. Pick your pace and advance days on the pinboard.
+Choose your pace and click Build. Use the phone and pinboard for more controls.
 Try both designs on the monitor, review one, approve and deliver. Ship all four
 different briefs to unlock seasons, specialist businesses and two vacant lots.
 Use City for the demand forecast and Team to hire or promote staff. Your portfolio lives in this browser at this address.
 Download ZIPs before clearing browser data.
 
-Optional AI uses the server's DEEPSEEK_API_KEY environment variable.
+For Manifest run node play.mjs --manifest to use your OpenCode harness settings.
+Direct DeepSeek uses the server's DEEPSEEK_API_KEY environment variable.
 Set it before starting the server. Never paste your key into a project.
 The product designer and city architect each need approval for a paid request.
 The price is unknown. Cancellation may still incur charges.

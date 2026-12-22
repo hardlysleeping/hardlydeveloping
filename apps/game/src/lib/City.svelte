@@ -24,6 +24,7 @@
     catalog,
     unlocked,
     session,
+    provider,
     busy,
     act,
     leave,
@@ -32,6 +33,7 @@
     catalog: StudioOffer[];
     unlocked: boolean;
     session: string;
+    provider: string;
     busy: boolean;
     act: (a: StudioAction) => Promise<boolean>;
     leave: (id?: string) => void;
@@ -491,7 +493,7 @@
           />
         </label>
         <p>
-          Sends only this idea to DeepSeek. Up to 200 output tokens at your
+          Sends only this idea to {provider}. Up to 200 output tokens at your
           provider rate.
         </p>
         <button onclick={design} disabled={pending || idea.trim().length < 3}>
@@ -499,7 +501,7 @@
         </button>
       {:else}<small>
           {unlocked
-            ? "Local editor · AI architect requires a configured DeepSeek key"
+            ? "Local editor · AI architect needs a configured provider"
             : "Explore the local editor now. Construction opens after your first portfolio."}
         </small>{/if}
       <p>

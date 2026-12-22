@@ -1,10 +1,10 @@
 # HardlyDeveloping • Port Juniper
 
-Open docs/HardlyDeveloping-Handoff-v2.md for the full specification and docs/HardlyDeveloping-Board-v2.html in a browser for the 120-card delivery board. The board is standalone. Use Save JSON to preserve status and Export CSV to import into another tracker. To synchronize a board export back into this checkout, review the downloaded JSON and copy its statuses into docs/board.json by stable ID. Opening the HTML does not write to the repo.
+Open docs/HardlyDeveloping-Handoff-v2.md for the full specification and docs/HardlyDeveloping-Board-v2.html in a browser for the 121-card delivery board. The board is standalone. Use Save JSON to preserve status and Export CSV to import into another tracker. To synchronize a board export back into this checkout, review the downloaded JSON and copy its statuses into docs/board.json by stable ID. Opening the HTML does not write to the repo.
 
 ## Play the campaign
 
-Ship one product for each of four different clients. Choose a pace, advance days and try directions A and B on the monitor. Review locks the chosen product. Approve and deliver to receive the actual balance. Earn extra stars for reaching the combined fee target and averaging 90% quality. Your first portfolio unlocks Port Juniper. Keep playing to start a three-contract season with its own bonus target. Fresh offers arrive after each shipment. Paid changes add work without extending the deadline.
+Start on the studio screen. Compare the pay, duration and quality for each pace, then choose **Build**. The team works automatically. Switch between A and B, try the product on the monitor, check your design and ship it. The phone and pinboard still offer detailed controls. Earn extra stars for reaching the combined fee target and averaging 90% quality. Your first portfolio unlocks Port Juniper. Keep playing to start a three-contract season with its own bonus target. Fresh offers arrive after each shipment. Paid changes add work without extending the deadline.
 
 Open **City** to compare weekly demand and upkeep. The index multiplies the base fee when you sign. Games studios offer both volatile arcade releases and steadier number puzzles. IT and health tend to command reliable fees. These are simulated markets. The estimated days depend on product features and your developer level. The Team panel also offers testing and production specialists. Hires and property purchases are permanent for that save. The companies share a treasury and one active production slot.
 
@@ -12,7 +12,9 @@ Pick either vacant lot to create a specialist office. Preview the name, sector, 
 
 With Node.js 24, run `npm ci`, `npm run build` and `npm run play`. Open http://127.0.0.1:4317. Run `python3 tools/pack-game.py` after building to make a standalone ZIP with a Node 24 launcher and no install step.
 
-For optional AI, provide `DEEPSEEK_API_KEY` in the private server environment before launch. The review panel offers one paid DeepSeek Flash request for a tagline, palette and feature chosen from tested first-party modules. The key stays on the server. The model receives the catalog title, need, audience, direction and available features. Each approval authorizes a single request with up to 200 output tokens. Pricing is unknown in the game. Cancellation may still incur charges. Never expose this loopback pilot publicly. The regular static build works without a key.
+For **Manifest**, run `npm run play:manifest` or launch the extracted ZIP with `node play.mjs --manifest`. The server reads the OpenCode `provider.harness.options` URL and API key from `~/.config/opencode/opencode.json` at startup. It uses the OpenAI-compatible chat endpoint with model `auto`. Keep the harness on a trusted network if it uses HTTP. The key stays out of the game files and the browser.
+
+For direct DeepSeek instead, provide `DEEPSEEK_API_KEY` in the private server environment before running `npm run play`. The review panel offers one paid request for a tagline, palette and feature chosen from tested first-party modules. The key stays on the server. The model receives the catalog title, need, audience, direction and available features. Each approval authorizes a single request with up to 200 output tokens. Pricing is unknown in the game. Cancellation may still incur charges. Never expose this loopback pilot publicly. The regular static build works without a key.
 
 ## Development and verification
 

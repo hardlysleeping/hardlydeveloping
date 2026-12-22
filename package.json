@@ -8,6 +8,7 @@
   },
   "scripts": {
     "test": "node --test tests/*.test.ts",
+    "play:manifest": "node apps/gateway/src/play.ts --manifest",
     "play": "node apps/gateway/src/play.ts",
     "dev": "astro dev --root apps/game",
     "build": "astro build --root apps/game",

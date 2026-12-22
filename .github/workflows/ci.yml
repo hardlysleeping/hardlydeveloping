@@ -27,3 +27,4 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - run: python tests/smoke.py
       - run: python tests/campaign.py
+      - run: python tests/quickplay.py
