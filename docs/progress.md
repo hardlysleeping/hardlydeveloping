@@ -4,6 +4,12 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
+## HS-122 and HS-123 · Studio floor and specialist branches
+
+The room fills the play area. Client dialogue, the monitor, phone and pinboard lead to work, while the journal holds season results, hiring, branch reviews and saved designs. Catches improve the forecast and settlement by raising quality two percentage points per catch, once a day up to three times. The harbor and studio react to play, with reduced motion support.
+
+Owned offices can run simultaneous jobs with separate hires. Payroll continues while a hire is away. Finished builds wait for a free desk and manual review. Optional project fields preserve existing saves. Replay tests cover simultaneous production, bonuses, the catch cap and handoff. Browser coverage includes a branch reload and shipment into Season 2, a narrow-screen build and independent export. AI generation uses fixtures in these tests.
+
 ## HS-121 · Guided play and Manifest
 
 The studio suggests an unshipped job and previews three pace decisions with projected days, quality and total pay. Build starts work immediately. The team pauses for changes and stops at review. A sandboxed thumbnail follows A/B selection. Ship approves the checked version and collects its actual settlement. The existing phone and pinboard remain available.

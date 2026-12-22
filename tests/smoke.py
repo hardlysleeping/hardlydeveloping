@@ -48,6 +48,7 @@ with tempfile.TemporaryDirectory() as temp:
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
 
         # Explicit new game starts the studio save with opening cash.
+        page.get_by_role("button",name="Studio journal").click()
         page.get_by_role("button", name="New save").click()
         page.get_by_text("Started a new studio save").wait_for()
         assert "$2,500" in page.get_by_test_id("cash").inner_text()
@@ -305,12 +306,12 @@ with tempfile.TemporaryDirectory() as temp:
         page.keyboard.press("Escape")
 
         expect(page.get_by_test_id("action-feedback")).to_have_count(0)
-        # Desktop keeps work and results alongside; 360 px stays overflow-free.
+        # The room fills the board and the action bar stays on screen.
         page.set_viewport_size({"width": 1440, "height": 900})
-        columns = page.evaluate(
-            "getComputedStyle(document.querySelector('.layout')).gridTemplateColumns"
-        )
-        assert len(columns.split()) == 2, columns
+        stage = page.locator(".stage-shell").bounding_box()
+        desk = page.locator(".desk-card").bounding_box()
+        assert stage["width"] > 1200 and stage["height"] > 450, stage
+        assert desk["y"] + desk["height"] <= 901, desk
         assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
         monitor.click()
         screen = viewer.locator("iframe")

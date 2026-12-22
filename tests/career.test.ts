@@ -207,3 +207,85 @@ test("a running studio stops on a new request and rejects a forged property quot
   c.act({ type: "advance_day" });
   assert.equal(c.state.paused, false);
 });
+
+test("delegated and founder builds progress independently, then hand off in shipment order", () => {
+  const c = career();
+  for (const job of catalog) c.ship(job);
+  c.act({ type: "acquire", building: "social" });
+  const offer = c.offers.find((o) => o.briefId.startsWith("city.social-"))!;
+  const delegate: StudioAction = {
+    type: "accept_contract",
+    briefId: offer.briefId,
+    specialist: "dev",
+  };
+  c.reject(delegate);
+  c.act({ type: "recruit", specialist: "dev", level: 1 });
+  c.reject({ ...delegate, briefId: c.offers[0].briefId });
+  c.act(delegate);
+  c.reject(delegate);
+  const office = c.state.projects.at(-1)!;
+  assert.equal(activeProject(c.state), null);
+  assert.equal(team(c.state).work, 0);
+  assert.equal(team(c.state).payroll, 32000);
+  assert.ok(!c.offers.some((o) => o.briefId.startsWith("city.social-")));
+  const handoff: StudioAction = { type: "take_review", projectId: office.id };
+  c.reject(handoff);
+  c.act({ type: "accept_contract", briefId: c.offers[0].briefId });
+  const founder = activeProject(c.state)!;
+  c.act({ type: "advance_day" });
+  assert.equal(activeProject(c.state)!.work.spent, 10);
+  assert.equal(
+    c.state.projects.find((p) => p.id === office.id)!.work.spent,
+    14,
+  );
+  c.act({ type: "advance_week" });
+  c.reject(handoff);
+  c.reject({ type: "cancel_contract", projectId: office.id });
+  c.act({ type: "cancel_contract", projectId: founder.id });
+  c.act(handoff);
+  c.reject(handoff);
+  assert.equal(activeProject(c.state)!.id, office.id);
+  assert.equal(activeProject(c.state)!.status, "review");
+  assert.ok(activeProject(c.state)!.deadlineDay >= c.state.day);
+  assert.equal(team(c.state).work, 4);
+  assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
+});
+test("a caught bug raises forecast and final quality once per day, capped at three", () => {
+  const c = career();
+  c.act({ type: "accept_contract", briefId: catalog[0].briefId });
+  const projectId = activeProject(c.state)!.id;
+  const fix: StudioAction = { type: "squash_bug", day: c.state.day, projectId };
+  c.reject({ ...fix, day: 3 });
+  c.act(fix);
+  c.reject(fix);
+  assert.equal(allocationPreview(c.state, projectId).projectedQualityBps, 9200);
+  c.act({ type: "advance_day" });
+  c.reject(fix);
+  c.act({ ...fix, day: c.state.day });
+  c.act({ type: "advance_day" });
+  assert.equal(activeProject(c.state)!.qualityBps, 9400);
+  assert.equal(
+    allocationPreview(c.state, projectId).projectedSettlementCents,
+    71400,
+  );
+  c.reject({ ...fix, day: c.state.day });
+  assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
+});
+
+test("long builds stop awarding boosts after three distinct days", () => {
+  const c = career();
+  for (const job of catalog) c.ship(job);
+  const job = c.offers.reduce((a, b) =>
+    a.baseWorkPoints > b.baseWorkPoints ? a : b,
+  );
+  c.act({ type: "accept_contract", briefId: job.briefId });
+  const projectId = activeProject(c.state)!.id;
+  for (let i = 0; i < 3; i++) {
+    c.act({ type: "squash_bug", day: c.state.day, projectId });
+    c.act({ type: "advance_day" });
+  }
+  assert.equal(activeProject(c.state)!.status, "developing");
+  assert.equal(allocationPreview(c.state, projectId).projectedQualityBps, 9600);
+  c.reject({ type: "squash_bug", day: c.state.day, projectId });
+  assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
+});

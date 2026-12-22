@@ -42,6 +42,11 @@ try:
         card.get_by_role("button", name=re.compile("^Balanced")).click()
         card.get_by_role("button", name=re.compile("^Build Early Bird")).click()
         expect(page.get_by_test_id("cash")).to_have_text("$2,670")
+        bug=page.get_by_role("button",name="Catch bug for a quality boost")
+        expect(bug).to_be_visible()
+        page.screenshot(path="output/ui/debug.png",animations="disabled")
+        bug.click()
+        expect(card).to_contain_text("92% quality")
         sample = card.frame_locator('iframe[title="Design thumbnail"]')
         expect(sample.get_by_test_id("hours")).to_be_visible()
         card.get_by_role("button", name=re.compile("^B ·")).click()
@@ -62,7 +67,9 @@ try:
         card.get_by_role("button", name=re.compile("^Ship Early Bird")).click()
         expect(card).to_contain_text("Early Bird shipped")
         expect(card).to_contain_text("Shift Notes")
-        expect(page.get_by_test_id("cash")).to_have_text("$3,350")
+        expect(page.get_by_test_id("cash")).to_have_text("$3,367")
+        expect(page.locator(".victory")).to_contain_text("SHIPPED")
+        page.screenshot(path="output/ui/shipped.png",animations="disabled")
         assert not errors, errors
         browser.close()
 finally:

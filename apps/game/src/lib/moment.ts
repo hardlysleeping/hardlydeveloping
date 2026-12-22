@@ -29,6 +29,12 @@ export function studioMoment(
   if (prior?.work.spent === 0 && project && changeRequest(project))
     parts.push("New request on pinboard");
   switch (action.type) {
+    case "squash_bug":
+      parts.push("Bug squashed! Quality up");
+      break;
+    case "take_review":
+      parts.push("Build handed over");
+      break;
     case "acquire":
     case "recruit":
       parts.push(after.ledger.at(-1)!.memo);

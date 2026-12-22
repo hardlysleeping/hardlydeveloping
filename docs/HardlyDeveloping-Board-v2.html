@@ -2136,6 +2136,38 @@
     "status": "Done",
     "starter": "Planned",
     "order": 121
+  },
+  {
+    "id": "HS-122",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Play from the studio floor and catch bugs during builds",
+    "depends": [
+      "HS-121"
+    ],
+    "work": "Frame the interactive room against the harbor, move management into the journal and reward catches with quality.",
+    "accept": "A player can choose a pace, catch bugs, preview and ship on desktop and mobile. Replays enforce daily and project limits.",
+    "area": "apps/game + packages/core",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 122
+  },
+  {
+    "id": "HS-123",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Run specialist branches in parallel",
+    "depends": [
+      "HS-122"
+    ],
+    "work": "Let owned offices accept staffed jobs while the founder builds. Queue completed jobs for manual review.",
+    "accept": "Concurrent work, payroll, assignment limits and handoff replay consistently. A reload restores the branch before review and delivery.",
+    "area": "apps/game + packages/core",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 123
   }
 ]</script><script>
 const $=id=>document.getElementById(id),items=JSON.parse($('data').textContent),key='hs.board.v2.107',stages=['Foundation','First contract','Real product pipeline','Studio and market','Release','Expansions','Long-term systems'],states=['Backlog','Ready','In progress','Review','Blocked','Done']

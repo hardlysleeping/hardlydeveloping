@@ -39,7 +39,24 @@ export const specialists = [
   },
 ] as const;
 export type SpecialistId = (typeof specialists)[number]["id"];
+// Assignments use the accepted city brief as their durable office identity.
+export function officeId(briefId: string) {
+  return briefId.startsWith("city.") ? briefId.split("-")[1] : undefined;
+}
+export function branchJobs(state: StudioState) {
+  return state.projects.filter(
+    (p) => p.specialist !== undefined && p.contractStatus === "active",
+  );
+}
+export function branchProfile(id: SpecialistId, level: number) {
+  return {
+    workPointsPerDay: id === "dev" ? 12 + level * 2 : 10,
+    qualityBps: id === "qa" ? Math.min(10000, 9000 + level * 500) : 9000,
+    extraDays: id === "lead" ? level : 0,
+  };
+}
 export function team(state: StudioState) {
+  const jobs = branchJobs(state);
   const delivered = state.projects.filter(
     (p) => p.status === "delivered",
   ).length;
@@ -52,6 +69,7 @@ export function team(state: StudioState) {
     const nextAt = person.unlock + level * 6;
     return {
       ...person,
+      assignment: jobs.find((p) => p.specialist === person.id),
       level,
       max,
       nextAt,
@@ -64,9 +82,9 @@ export function team(state: StudioState) {
   return {
     roster,
     delivered,
-    work: dev.level * 4,
-    quality: qa.level * 400,
-    days: lead.level,
+    work: dev.assignment ? 0 : dev.level * 4,
+    quality: qa.assignment ? 0 : qa.level * 400,
+    days: lead.assignment ? 0 : lead.level,
     payroll: roster.reduce((n, item) => n + item.level * item.wage, 0),
   };
 }
@@ -236,11 +254,19 @@ export function marketOffers(
   });
   return [
     ...offers,
-    ...properties(state).flatMap((p) =>
-      (p.sector.id === "games" ? [p.sector, puzzle] : [p.sector]).map((s) =>
-        companyOffer(state, base, s, round, extra, p.id, p.blueprint?.floors),
+    ...properties(state)
+      .filter(
+        (p) =>
+          !state.projects.some(
+            (job) =>
+              job.contractStatus === "active" && officeId(job.briefId) === p.id,
+          ),
+      )
+      .flatMap((p) =>
+        (p.sector.id === "games" ? [p.sector, puzzle] : [p.sector]).map((s) =>
+          companyOffer(state, base, s, round, extra, p.id, p.blueprint?.floors),
+        ),
       ),
-    ),
   ];
 }
 

@@ -5,12 +5,14 @@
     run,
     ondownload,
     onrestart,
+    onresume,
     onbrief,
     busy,
   }: {
     run: ReturnType<typeof campaign>;
     ondownload: (id: string) => void;
     onrestart: () => void;
+    onresume: () => void;
     onbrief: (id: string) => void;
     busy: boolean;
   } = $props();
@@ -82,7 +84,15 @@
       <strong>{job.title}</strong><span>{formatCash(job.earned)} · ZIP ↓</span>
     </button>
   {/each}
-  <button class="primary" onclick={() => results?.close()}>Keep playing</button>
+  <button
+    class="primary"
+    onclick={() => {
+      results?.close();
+      onresume();
+    }}
+  >
+    Keep playing
+  </button>
   <button
     disabled={busy}
     onclick={() => {

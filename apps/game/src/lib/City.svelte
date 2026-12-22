@@ -9,7 +9,12 @@
     companyOffer,
     type Blueprint,
   } from "../../../../packages/core/src/city.ts";
-  import { team, season } from "../../../../packages/core/src/career.ts";
+  import {
+    team,
+    season,
+    branchProfile,
+    officeId,
+  } from "../../../../packages/core/src/career.ts";
   import {
     cashCents,
     activeProject,
@@ -69,6 +74,11 @@
   let built = $derived(properties(studio));
   let staff = $derived(team(studio));
   let owned = $derived(built.find((p) => p.id === selected));
+  const officeJob = $derived(
+    studio.projects.find(
+      (j) => j.contractStatus === "active" && officeId(j.briefId) === selected,
+    ),
+  );
   let vacant = $derived(
     !owned && (selected === "north" || selected === "south"),
   );
@@ -258,6 +268,9 @@
         />
       </svg>
       {#each blocks as id (id)}
+        {@const job = studio.projects.find(
+          (p) => p.contractStatus === "active" && officeId(p.briefId) === id,
+        )}
         {@const prop = built.find((p) => p.id === id)}
         {@const custom =
           prop?.blueprint ?? (selected === id && vacant ? plan : undefined)}
@@ -435,7 +448,16 @@
                 : "↘"}
             </small>
           {/if}
-          <span>{prop ? "✓ " : ""}{label}</span>
+
+          <span>
+            {job
+              ? job.status === "developing"
+                ? Math.floor((job.work.spent * 100) / job.workPoints) + "% "
+                : "★ "
+              : prop
+                ? "✓ "
+                : ""}{label}
+          </span>
         </button>
       {/each}
     </div>
@@ -566,37 +588,95 @@
         lock when you sign.
       </p>
     {/if}
-    <div class="job">
-      <strong>{sector.product} · {money(offer.feeCents)}</strong>
-      <p>{sector.need}</p>
-      <small>
-        {days} days at balanced pace · {sector.points} extra pts for {sector.task.toLowerCase()}
-      </small>
-    </div>
-    <strong>{money(weekly)}/week upkeep</strong>
-    {#if owned}
-      <button disabled={!!current || busy} onclick={() => leave(offer.briefId)}>
-        Open brief
-      </button>
+    {#if officeJob}
+      <div class="job">
+        <strong>{officeJob.title}</strong>
+        <p>
+          {staff.roster.find((h) => h.id === officeJob.specialist)?.name ??
+            "Your studio"} · {officeJob.status === "developing"
+            ? "Building"
+            : "Ready to review"}
+        </p>
+        <progress
+          aria-label={officeJob.title}
+          value={officeJob.work.spent}
+          max={officeJob.workPoints}
+        ></progress>
+        <button onclick={() => leave()}>Return to studio</button>
+      </div>
     {:else}
-      <button
-        disabled={!unlocked || !!current || cash < cost || busy || pending}
-        onclick={acquire}
-      >
-        {vacant ? "Construct" : "Buy"} · {money(cost)}
-      </button>
-      <small>
-        {!unlocked
-          ? "Ship all four first commissions to unlock property."
-          : cash < cost
-            ? money(cost - cash) + " more needed"
-            : money(cash - cost) + " left after purchase"}
-      </small>
-    {/if}
-    {#if !owned && cash >= cost && cash - cost < upkeep + weekly}<p>
-        Less than a week of costs left after purchase. Sign a job for a deposit.
-      </p>{/if}
-    {#if current}<p>Finish your current job first.</p>{/if}
+      <div class="job">
+        <strong>{sector.product} · {money(offer.feeCents)}</strong>
+        <p>{sector.need}</p>
+        <small>
+          {days} days at balanced pace · {sector.points} extra pts for {sector.task.toLowerCase()}
+        </small>
+      </div>
+      <strong>{money(weekly)}/week upkeep</strong>
+      {#if owned}
+        <button
+          disabled={!!current || busy}
+          onclick={() => leave(offer.briefId)}
+        >
+          Open brief
+        </button>
+        <strong>Delegate to this office</strong>
+        <p>
+          Start a second build. Assigned staff leave your room until you take
+          their build for review. Wages continue.
+        </p>
+        {#each staff.roster.filter((h) => h.level > 0) as hire (hire.id)}
+          {@const profile = branchProfile(hire.id, hire.level)}
+          {@const work =
+            offer.baseWorkPoints +
+            offer.requiredFeatures.reduce((a, f) => a + f.workPoints, 0)}
+          <button
+            disabled={busy || !!hire.assignment}
+            onclick={async () => {
+              if (
+                await act({
+                  type: "accept_contract",
+                  briefId: offer.briefId,
+                  specialist: hire.id,
+                })
+              )
+                message =
+                  hire.name + " started work. Advance time in the studio.";
+            }}
+          >
+            {hire.assignment
+              ? hire.name + " · Busy"
+              : "Assign " +
+                hire.name +
+                " · " +
+                Math.ceil(work / profile.workPointsPerDay) +
+                "d · " +
+                profile.qualityBps / 100 +
+                "%"}
+          </button>
+        {:else}<small>
+            Hire your first specialist in the studio journal.
+          </small>{/each}
+      {:else}
+        <button
+          disabled={!unlocked || !!current || cash < cost || busy || pending}
+          onclick={acquire}
+        >
+          {vacant ? "Construct" : "Buy"} · {money(cost)}
+        </button>
+        <small>
+          {!unlocked
+            ? "Ship all four first commissions to unlock property."
+            : cash < cost
+              ? money(cost - cash) + " more needed"
+              : money(cash - cost) + " left after purchase"}
+        </small>
+      {/if}
+      {#if !owned && cash >= cost && cash - cost < upkeep + weekly}<p>
+          Less than a week of costs left after purchase. Sign a job for a
+          deposit.
+        </p>{/if}
+      {#if current && !owned}<p>Finish your current job first.</p>{/if}{/if}
     <strong role="status">{message}</strong>
   </aside>
 </section>

@@ -3,11 +3,14 @@
   import { base } from "../../../../extensions/base/index.ts";
   import { market } from "../../../../extensions/weekend-market/index.ts";
   import { studioOffers } from "../../../../extensions/base/offers.ts";
+  import Skyline from "./Skyline.svelte";
   import City from "./City.svelte";
   import { STARTER_STAFF } from "../renderers/scene.ts";
   import { properties } from "../../../../packages/core/src/city.ts";
   import {
     marketOffers,
+    branchJobs,
+    officeId,
     season,
     changeRequest,
     team,
@@ -43,6 +46,7 @@
   import {
     activeProject,
     allocationPreview,
+    canDebug,
     reduceStudio,
     type StudioAllocationId,
     cashCents,
@@ -98,6 +102,23 @@
   let saveId = $state("save_main");
   let studio = $state<StudioState | null>(null);
   let cityOpen = $state(false);
+  let journal = $state<HTMLDialogElement>();
+  let journalOpen = $state(false);
+  const branches = $derived(studio ? branchJobs(studio) : []);
+  const branchBuilding = $derived(
+    branches.some((j) => j.status === "developing"),
+  );
+  const branchReady = $derived(branches.find((j) => j.status === "review"));
+  function showJournal() {
+    journalOpen = true;
+    journal?.showModal();
+  }
+  async function takeReview(id: string) {
+    if (await runAction({ type: "take_review", projectId: id })) {
+      journal?.close();
+      cityOpen = false;
+    }
+  }
   const offers = $derived(marketOffers(studio ?? fallbackState, catalog));
   const staff = $derived(team(studio ?? fallbackState));
   const seasonInfo = $derived(season(studio ?? fallbackState));
@@ -268,7 +289,8 @@
       return;
     pick = 0;
     quickPace = "balanced";
-    if (studio?.paused) await runAction({ type: "set_paused", paused: false });
+    if (studio?.paused)
+      await runAction({ type: "set_paused", paused: false }, true);
   }
   async function shipChecked() {
     if (!studio || !active || request || busy) return;
@@ -544,6 +566,7 @@
     if (!sceneEl) return;
     const current = createStageRenderer({
       reducedMotion,
+      transparent: true,
       onMonitorPosition(x, y) {
         monitorX = x;
         monitorY = y;
@@ -567,7 +590,10 @@
       projectScene(
         sceneState(state),
         sceneCatalog(state),
-        [...STARTER_STAFF, ...team(state).roster.filter((h) => h.level > 0)],
+        [
+          ...STARTER_STAFF,
+          ...team(state).roster.filter((h) => h.level > 0 && !h.assignment),
+        ],
         sceneAllocation,
         sceneProps(state),
       ),
@@ -637,8 +663,15 @@
   // Play mode advances days on a timer only while visible and actively working.
   $effect(() => {
     const state = studio;
-    if (!state || cityOpen || state.paused || !activeDeveloping) return;
-    const delay = state.speed === 4 ? 350 : 1200;
+    if (
+      !state ||
+      cityOpen ||
+      journalOpen ||
+      state.paused ||
+      (!activeDeveloping && (active || !branchBuilding || branchReady))
+    )
+      return;
+    const delay = state.speed === 4 ? 500 : 2100;
     const timer = setInterval(() => {
       if (!busy) void runAction({ type: "advance_day" });
     }, delay);
@@ -745,6 +778,7 @@
   }
 
   function openPopup(view: StagePopupView, trigger: EventTarget | null = null) {
+    journal?.close();
     if (trigger instanceof HTMLElement) popupTrigger = trigger;
     popup = view;
     cancelArmed = false;
@@ -767,7 +801,7 @@
   }
 
   function handleWindowKeydown(event: KeyboardEvent) {
-    if (viewer?.open || event.key !== "Escape") return;
+    if (viewer?.open || journalOpen || event.key !== "Escape") return;
     if (cityOpen && !drawerOpen) {
       cityOpen = false;
       return;
@@ -815,17 +849,19 @@
         !run.complete &&
         campaign(snapshot.studio, catalog).complete;
       if (
-        action.type === "accept_contract" ||
+        (action.type === "accept_contract" && !action.specialist) ||
+        action.type === "take_review" ||
         action.type === "cancel_contract"
       )
         resetChoice();
-      showMoment(studio, snapshot.studio, action);
+      if (!quiet) showMoment(studio, snapshot.studio, action);
       studio = snapshot.studio;
       revision = snapshot.revision;
       if (won) {
         closePopup();
         drawerOpen = false;
         await tick();
+        showJournal();
         results?.show();
       }
       return true;
@@ -1007,6 +1043,7 @@
   }
 
   async function startNewGame() {
+    journal?.close();
     const repo = studioRepo;
     if (!repo || busy) return;
     busy = true;
@@ -1053,20 +1090,33 @@
 <svelte:window onkeydown={handleWindowKeydown} />
 
 <main
+  class:playing={!cityOpen}
+  class:mapview={cityOpen}
   data-theme={theme}
   data-reduced-motion={settings.reducedMotion}
   style={themeStyle}
 >
+  {#if studio}<Skyline day={studio.day} />{/if}
   <div class="wrap">
     <header class="topbar">
       <div>
-        <b class="brand">HardlyDeveloping</b>
+        <b class="brand">Hardly<span>Developing</span></b>
         <span class="tag">{cityOpen ? "Port Juniper" : "Bedroom studio"}</span>
         {#if session}<span class="connected">
             ● {provider}{provider === "Manifest" ? " / auto" : ""}
           </span>{/if}
       </div>
       <div class="top-actions">
+        {#if !cityOpen && studio}
+          <button
+            class="journal-button"
+            onclick={showJournal}
+            aria-label="Studio journal"
+          >
+            ★ {run.complete ? "S" + seasonInfo.number : run.count + "/4"}
+            <span>Journal</span>
+          </button>
+        {/if}
         <button
           disabled={!initialized || busy}
           aria-pressed={cityOpen}
@@ -1087,13 +1137,6 @@
           onclick={toggleDrawer}
         >
           {drawerOpen ? "Close menu" : "Menu"}
-        </button>
-        <button
-          class="ghost"
-          disabled={busy || !initialized}
-          onclick={startNewGame}
-        >
-          New save
         </button>
       </div>
     </header>
@@ -1184,6 +1227,52 @@
                   bind:this={sceneEl}
                 ></div>
                 {#if !popup && !drawerOpen && !viewing}{@render eventCue()}{/if}
+                {#if active && canDebug(studio, active)}
+                  {@const day = studio.day}
+                  {@const target = active.id}
+                  {#key day}
+                    <button
+                      class="bug"
+                      aria-label="Catch bug for a quality boost"
+                      disabled={busy}
+                      style:left={(day % 2 ? 35 : 61) + "%"}
+                      style:top={35 + ((day * 17) % 35) + "%"}
+                      onclick={() =>
+                        runAction({
+                          type: "squash_bug",
+                          projectId: target,
+                          day,
+                        })}
+                    >
+                      <svg
+                        viewBox="0 0 24 22"
+                        aria-hidden="true"
+                        shape-rendering="crispEdges"
+                      >
+                        <path
+                          fill="#291e41"
+                          d="M4 0h3v3h3v2h4V3h3V0h3v4h-3v2h3v4h4v3h-4v3h3v3h-5v-2h-2v4H8v-4H6v2H1v-3h3v-3H0v-3h4V6h3V4H4Z"
+                        /><path
+                          fill="#ff4771"
+                          d="M7 7h10v3h1v5h-4v3h-4v-3H6v-5h1Z"
+                        /><path fill="#fff" d="M8 9h3v4H8zm6 0h3v4h-3z" />
+                      </svg>
+                      <b>Catch!</b>
+                    </button>
+                  {/key}
+                {/if}
+                {#if moment?.kind === "deliver"}
+                  <div class="victory" role="status">
+                    <strong>★ SHIPPED ★</strong><b>
+                      +{formatCash(moment.cash)}
+                    </b>
+                    {#each Array(22) as _, i (i)}<i
+                        style:--dx={(i % 2 ? -1 : 1) * (20 + i * 9) + "px"}
+                        style:--dy={((i * 97) % 230) - 110 + "px"}
+                        style:--h={i * 43}
+                      ></i>{/each}
+                  </div>
+                {/if}
                 <button
                   class="monitor"
                   data-testid="stage-monitor"
@@ -1198,7 +1287,14 @@
                   <span>Preview</span>
                 </button>
               </div>
-              {#if project && project.status !== "cancelled"}{@render workMeter()}{/if}
+              {#if activeDeveloping}{@render workMeter()}{/if}
+              {#if branches.length}
+                <button class="branch-alert" onclick={showJournal}>
+                  {branchReady
+                    ? "✓ Review ready"
+                    : branches.length + " branch jobs"} · Team
+                </button>
+              {/if}
               <dialog
                 bind:this={viewer}
                 class="viewer"
@@ -1367,7 +1463,7 @@
                     <span>{stageModel.pinboard.sublabel}</span>
                   </button>
                 </div>
-                {#if activeDeveloping}<div
+                {#if activeDeveloping || (!active && branchBuilding && !branchReady)}<div
                     class="stage-time"
                     role="group"
                     aria-label="Time controls"
@@ -1417,11 +1513,15 @@
 
         <div class="column">
           <section
+            class:offer-mode={!active}
+            class:build-mode={activeDeveloping}
+            class:review-mode={active && !activeDeveloping}
             class="card desk-card"
             aria-label="Play project"
             data-testid="play-project"
           >
             {#if !active && nextBrief}
+              {@const selected = shortcuts.find((o) => o.id === quickPace)}
               {#if project?.status === "delivered"}
                 <div class="receipt">
                   <strong>✓ {project.title} shipped</strong> · {Math.round(
@@ -1433,66 +1533,116 @@
                   </p>
                 </div>
               {/if}
-              <div class="job-head">
-                <small>
-                  {!run.count
-                    ? "First job"
-                    : run.complete
-                      ? "New offer"
-                      : "Next job"} · {nextBrief.kind === "site"
-                    ? "Website"
-                    : nextBrief.kind === "game"
-                      ? "Game"
-                      : "App"}
-                </small><button
-                  class="ghost"
-                  disabled={busy}
-                  onclick={() => (pick = (pick + 1) % fresh.length)}
+              <div class="caller">
+                <svg
+                  class="portrait"
+                  viewBox="0 0 32 32"
+                  aria-hidden="true"
+                  shape-rendering="crispEdges"
                 >
-                  Switch job →
-                </button>
-              </div>
-              {#key nextBrief.briefId}
-                <div class="job-copy">
-                  <h2>{nextBrief.title}</h2>
-                  <p>{nextBrief.need}</p>
+                  <rect
+                    width="32"
+                    height="32"
+                    fill={nextBrief.kind === "game"
+                      ? "#b398ee"
+                      : nextBrief.kind === "app"
+                        ? "#66cdbe"
+                        : "#ffb775"}
+                  />
+                  <path
+                    fill="#372640"
+                    d="M4 28v-15h2V8h3V5h5V3h7v2h4v3h2v19z"
+                  />
+                  <path
+                    fill={nextBrief.kind === "app" ? "#cc8057" : "#ffcd99"}
+                    d="M9 12h7V9h3v3h5v3h2v4h-3v4h-4v4h-7v-4H9v-4H7v-4h2z"
+                  />
+                  <path
+                    fill="#31253c"
+                    d="M12 14h2v3h-2zm8 0h2v3h-2zm-5 6h5v1h-5z"
+                  />
+                  <path fill="#f58978" d="M10 18h4v1h-4zm10 0h3v1h-3z" />
+                  <path
+                    fill={nextBrief.kind === "game" ? "#f26387" : "#2f887f"}
+                    d="M3 32v-4h4v-3h5v2h8v-2h5v3h4v4z"
+                  />
+                  {#if nextBrief.kind === "site"}<path
+                      fill="#fff3cf"
+                      d="M6 10V8H4V4h4V2h5V0h6v2h5v2h3v4h-2v2Z"
+                    />{:else if nextBrief.kind === "game"}<path
+                      fill="#fed551"
+                      d="M3 17V9h2V5h5V3h13v3h4v5h2v8h-4v-8h-1V7h-3V6H11v2H8v4H7v7H3z"
+                    />{:else}<path
+                      fill="#4d3047"
+                      d="M9 13h7v1h2v-1h6v5h-6v-3h-2v3H9zm1 1v3h5v-3zm9 0v3h4v-3z"
+                      fill-rule="evenodd"
+                    />{/if}
+                </svg>
+                <div class="call-text">
+                  <div class="job-head">
+                    <small>
+                      {!run.count
+                        ? "First job"
+                        : run.complete
+                          ? "New offer"
+                          : "Next job"} · {nextBrief.kind === "site"
+                        ? "Website"
+                        : nextBrief.kind === "game"
+                          ? "Game"
+                          : "App"}
+                    </small><button
+                      class="ghost"
+                      disabled={busy}
+                      onclick={() => (pick = (pick + 1) % fresh.length)}
+                    >
+                      Switch job →
+                    </button>
+                  </div>
+                  {#key nextBrief.briefId}
+                    <div class="job-copy">
+                      <h2>{nextBrief.title}</h2>
+                      <p>{nextBrief.need}</p>
+                    </div>
+                  {/key}
                 </div>
-              {/key}
-              <strong>
-                Choose your pace · {nextBrief.days} days to deliver
-              </strong>
-              <div class="pace-picks">
-                {#each shortcuts as option (option.id)}
-                  <button
-                    class="chip"
-                    aria-pressed={quickPace === option.id}
-                    onclick={() => (quickPace = option.id)}
-                  >
-                    <b>{option.label}</b>
-                    <span>{option.days}d · {option.quality}%</span>
-                    <b>{formatCash(option.pay)}</b>
-                  </button>
-                {/each}
               </div>
-              {@const selected = shortcuts.find((o) => o.id === quickPace)}
-              {#if selected}<p class="pace-note">
-                  {selected.late
-                    ? selected.late + " days late. Pay includes the penalty."
-                    : quickPace === "rush"
-                      ? "Finish sooner for less pay and lower quality."
-                      : quickPace === "craft"
-                        ? "Extra polish earns a bigger payout."
-                        : "On time at full pay. You’ll pick the design next."}
-                </p>{/if}
-              <button class="go" disabled={busy} onclick={quickStart}>
-                Build {nextBrief.title} · {formatCash(
-                  selected?.pay ?? nextBrief.feeCents,
-                )}
-              </button>
-              <p class="hint">
-                Includes a {formatCash(Math.floor(nextBrief.feeCents / 5))} deposit
-                now. The rest comes when you ship.
-              </p>
+              <div class="terms">
+                <strong>Pick a pace · Due in {nextBrief.days} days</strong>
+                <div class="pace-picks">
+                  {#each shortcuts as option (option.id)}
+                    <button
+                      class="chip"
+                      aria-pressed={quickPace === option.id}
+                      onclick={() => (quickPace = option.id)}
+                    >
+                      <b>{option.label}</b>
+                      <span>{option.days}d · {option.quality}%</span>
+                      <b>{formatCash(option.pay)}</b>
+                    </button>
+                  {/each}
+                </div>
+
+                {#if selected}<p class="pace-note">
+                    {selected.late
+                      ? selected.late + " days late. Pay includes the penalty."
+                      : quickPace === "rush"
+                        ? "Finish sooner for less pay and lower quality."
+                        : quickPace === "craft"
+                          ? "Extra polish earns a bigger payout."
+                          : "On time at full pay. You’ll pick the design next."}
+                  </p>{/if}
+              </div>
+              <div class="start-job">
+                <button class="go" disabled={busy} onclick={quickStart}>
+                  Build {nextBrief.title} · {formatCash(
+                    selected?.pay ?? nextBrief.feeCents,
+                  )}
+                </button>
+                <p class="hint">
+                  Includes a {formatCash(Math.floor(nextBrief.feeCents / 5))} deposit
+                  now. The rest comes when you ship.
+                </p>
+              </div>
             {:else if active && quickWork}
               <small>
                 {active.status === "developing"
@@ -1505,7 +1655,16 @@
               {#if active.status === "developing"}
                 {@const change = changeRequest(active)}
                 {@const forecast = allocationPreview(studio, active.id)}
-                <p>{active.need}</p>
+                <p>
+                  {canDebug(studio, active)
+                    ? "Tap the bug in the room for up to +2% quality!"
+                    : active.catches?.length
+                      ? active.catches.length +
+                        " bugs caught · " +
+                        Math.round(forecast.projectedQualityBps / 100) +
+                        "% quality"
+                      : active.need}
+                </p>
                 <strong>
                   {forecast.projectedFinishDay - studio.day} days left to build ·
                   {formatCash(forecast.projectedSettlementCents)} on delivery
@@ -1613,82 +1772,226 @@
               {/if}
             {/if}
           </section>
-          {#if run.complete}
-            <section class="card growth" aria-label="Season">
-              <small>
-                {seasonInfo.rankName} · Season {seasonInfo.number} · {seasonInfo
-                  .jobs.length}/3 shipped
-              </small>
-              <h2>
-                {seasonInfo.objective.title} · +{formatCash(seasonInfo.bonus)}
-              </h2>
-              <p>
-                {seasonInfo.objective.detail}
-                {seasonInfo.progress}/{seasonInfo.objective.goal}
-              </p>
-              <progress
-                max={seasonInfo.objective.goal}
-                value={seasonInfo.progress}
-                aria-label="Season goal"
-              ></progress>
-              <button
-                onclick={(e) => openPopup({ id: "offers" }, e.currentTarget)}
+          <dialog
+            class="journal"
+            aria-label="Studio journal"
+            bind:this={journal}
+            onclose={() => (journalOpen = false)}
+          >
+            <header class="popup-head">
+              <h2>Studio journal</h2>
+              <button onclick={() => journal?.close()}>Back to room</button>
+            </header>
+            {#if feedback && showFeedback && journalOpen}
+              <div
+                class="ship-feedback"
+                class:flop={feedback.outcome === "flop"}
+                class:reduced={feedback.motion.reduced}
+                data-testid="ship-feedback"
+                data-phase={feedback.phase}
+                data-outcome={feedback.outcome}
+                data-stamp={feedback.stamps
+                  .map((stamp) => `${stamp.id}:${stamp.result}`)
+                  .join(",")}
+                role="status"
+                aria-live="polite"
               >
-                Browse {offers.length} contracts
-              </button>
-            </section>
-          {/if}
-          <Campaign
-            bind:this={results}
-            {run}
-            {busy}
-            onrestart={startNewGame}
-            ondownload={(id) => exportZip(id)}
-            onbrief={(id) =>
-              openPopup({ id: "brief", briefId: id }, document.activeElement)}
-          />
-          <details class="card growth">
-            <summary>
-              Team · {1 + staff.roster.filter((h) => h.level).length} staff · {formatCash(
-                staff.payroll,
-              )}/wk
-            </summary>
-            <p class="small">
-              Hire between jobs. Each level adds a permanent weekly wage.
-            </p>
-            {#each staff.roster as h (h.id)}
-              <div class="growth">
-                <strong>
-                  {h.name} · {h.role}
-                  {h.level ? "Lv " + h.level : ""}
-                </strong>
-                <span>{h.benefit} · +{formatCash(h.wage)}/wk</span>
-                <button
-                  disabled={busy ||
-                    !h.available ||
-                    cash < h.price ||
-                    !!activeProject(studio)}
-                  onclick={() =>
-                    runAction({
-                      type: "recruit",
-                      specialist: h.id,
-                      level: h.level + 1,
-                    })}
-                >
-                  {h.level >= h.max
-                    ? "Max level"
-                    : !h.available
-                      ? "Unlock at " + h.nextAt + " shipments"
-                      : (h.level ? "Promote" : "Hire") +
-                        " · " +
-                        formatCash(h.price)}
-                </button>
+                <p class="ship-head">
+                  <strong>{feedback.title}</strong>
+                  <span>{feedback.clientName}</span>
+                  {#if feedback.score}
+                    <em>{feedback.score.label}</em>
+                  {/if}
+                </p>
+                <p class="ship-summary">{feedback.summary}</p>
+                {#if feedback.stamps.length}
+                  <ul class="ship-stamps" aria-label="Review checks">
+                    {#each feedback.stamps as stamp (stamp.id)}
+                      <li
+                        data-result={stamp.result}
+                        aria-label={stamp.ariaLabel}
+                      >
+                        {stamp.label}
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+                {#if feedback.critics.length}
+                  <ul class="ship-critics" aria-label="Critic lines">
+                    {#each feedback.critics as critic (critic.critic)}
+                      <li data-tone={critic.tone}>
+                        <strong>{critic.critic}</strong>
+                        <span>{critic.line}</span>
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+                {#if feedback.delivery}
+                  <p class="ship-delivery">
+                    <span>{feedback.delivery.parcel.label}</span>
+                    <span>
+                      {feedback.delivery.clientBubble.speaker}:
+                      {feedback.delivery.clientBubble.text}
+                    </span>
+                  </p>
+                {/if}
+                {#if feedback.coins.length}
+                  <ul class="ship-coins" aria-label="Settled coins">
+                    {#each feedback.coins as coin (coin.index)}
+                      <li
+                        style:animation-delay={coin.index * 90 + "ms"}
+                        aria-label={coin.ariaLabel}
+                      >
+                        {formatCash(coin.amountCents)}
+                      </li>
+                    {/each}
+                  </ul>
+                {/if}
+                {#if feedback.rainCloud}
+                  <p
+                    class="ship-rain"
+                    aria-label={feedback.rainCloud.ariaLabel}
+                  >
+                    <span>{feedback.rainCloud.label}</span>
+                    {#each rainDrops as drop (drop)}
+                      <i class="ship-drop" style={`--drop:${drop}`}></i>
+                    {/each}
+                  </p>
+                {/if}
               </div>
-            {/each}
-          </details>
-          <button class="ghost" onclick={openArchive}>
-            Portfolio · All saved designs
-          </button>
+            {/if}
+            {#if branches.length}
+              <section class="card growth" aria-label="Branch jobs">
+                <strong>Branch jobs</strong>
+                {#each branches as job (job.id)}
+                  {@const person = staff.roster.find(
+                    (h) => h.id === job.specialist,
+                  )}
+                  {@const office = properties(studio).find(
+                    (p) => p.id === officeId(job.briefId),
+                  )}
+                  <div class="growth">
+                    <b>{office?.name} · {person?.name}</b>
+                    <span>
+                      {job.title} · {job.status === "review"
+                        ? "Ready"
+                        : job.work.spent + " / " + job.workPoints + " pts"}
+                    </span>
+                    <progress
+                      aria-label={job.title}
+                      value={job.work.spent}
+                      max={job.workPoints}
+                    ></progress>
+                    {#if job.status === "review"}<button
+                        disabled={busy || !!active}
+                        onclick={() => takeReview(job.id)}
+                      >
+                        {active
+                          ? "Finish studio job first"
+                          : "Review " + job.title}
+                      </button>{/if}
+                  </div>
+                {/each}
+                {#if !active && branchBuilding && !branchReady}<button
+                    disabled={busy}
+                    onclick={async () => {
+                      if (studio?.paused)
+                        await runAction({ type: "set_paused", paused: false });
+                      journal?.close();
+                    }}
+                  >
+                    Run branch jobs
+                  </button>{/if}
+              </section>
+            {/if}
+            {#if run.complete}
+              <section class="card growth" aria-label="Season">
+                <small>
+                  {seasonInfo.rankName} · Season {seasonInfo.number} · {seasonInfo
+                    .jobs.length}/3 shipped
+                </small>
+                <h2>
+                  {seasonInfo.objective.title} · +{formatCash(seasonInfo.bonus)}
+                </h2>
+                <p>
+                  {seasonInfo.objective.detail}
+                  {seasonInfo.progress}/{seasonInfo.objective.goal}
+                </p>
+                <progress
+                  max={seasonInfo.objective.goal}
+                  value={seasonInfo.progress}
+                  aria-label="Season goal"
+                ></progress>
+                <button
+                  onclick={(e) => openPopup({ id: "offers" }, e.currentTarget)}
+                >
+                  Browse {offers.length} contracts
+                </button>
+              </section>
+            {/if}
+            <Campaign
+              bind:this={results}
+              {run}
+              {busy}
+              onresume={() => journal?.close()}
+              onrestart={startNewGame}
+              ondownload={(id) => exportZip(id)}
+              onbrief={(id) =>
+                openPopup({ id: "brief", briefId: id }, document.activeElement)}
+            />
+            <details class="card growth">
+              <summary>
+                Team · {1 + staff.roster.filter((h) => h.level).length} staff · {formatCash(
+                  staff.payroll,
+                )}/wk
+              </summary>
+              <p class="small">
+                Hire between jobs. Each level adds a permanent weekly wage.
+              </p>
+              {#each staff.roster as h (h.id)}
+                <div class="growth">
+                  <strong>
+                    {h.name} · {h.role}
+                    {h.level ? "Lv " + h.level : ""}
+                  </strong>
+                  <span>{h.benefit} · +{formatCash(h.wage)}/wk</span>
+                  <button
+                    disabled={busy ||
+                      !!h.assignment ||
+                      !h.available ||
+                      cash < h.price ||
+                      !!activeProject(studio)}
+                    onclick={() =>
+                      runAction({
+                        type: "recruit",
+                        specialist: h.id,
+                        level: h.level + 1,
+                      })}
+                  >
+                    {h.assignment
+                      ? "At " + h.assignment.title
+                      : h.level >= h.max
+                        ? "Max level"
+                        : !h.available
+                          ? "Unlock at " + h.nextAt + " shipments"
+                          : (h.level ? "Promote" : "Hire") +
+                            " · " +
+                            formatCash(h.price)}
+                  </button>
+                </div>
+              {/each}
+            </details>
+            <button
+              class="ghost"
+              onclick={() => {
+                journal?.close();
+                void openArchive();
+              }}
+            >
+              Portfolio · All saved designs
+            </button>
+            <button class="ghost" onclick={startNewGame}>New save</button>
+          </dialog>
           <dialog bind:this={archive} class="archive" aria-label="Portfolio">
             <header class="popup-head">
               <h2>Portfolio</h2>
@@ -1714,78 +2017,6 @@
               <p>Your first pair of designs will appear here after review.</p>
             {/each}
           </dialog>
-          {#if feedback && showFeedback}
-            <div
-              class="ship-feedback"
-              class:flop={feedback.outcome === "flop"}
-              class:reduced={feedback.motion.reduced}
-              data-testid="ship-feedback"
-              data-phase={feedback.phase}
-              data-outcome={feedback.outcome}
-              data-stamp={feedback.stamps
-                .map((stamp) => `${stamp.id}:${stamp.result}`)
-                .join(",")}
-              role="status"
-              aria-live="polite"
-            >
-              <p class="ship-head">
-                <strong>{feedback.title}</strong>
-                <span>{feedback.clientName}</span>
-                {#if feedback.score}
-                  <em>{feedback.score.label}</em>
-                {/if}
-              </p>
-              <p class="ship-summary">{feedback.summary}</p>
-              {#if feedback.stamps.length}
-                <ul class="ship-stamps" aria-label="Review checks">
-                  {#each feedback.stamps as stamp (stamp.id)}
-                    <li data-result={stamp.result} aria-label={stamp.ariaLabel}>
-                      {stamp.label}
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-              {#if feedback.critics.length}
-                <ul class="ship-critics" aria-label="Critic lines">
-                  {#each feedback.critics as critic (critic.critic)}
-                    <li data-tone={critic.tone}>
-                      <strong>{critic.critic}</strong>
-                      <span>{critic.line}</span>
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-              {#if feedback.delivery}
-                <p class="ship-delivery">
-                  <span>{feedback.delivery.parcel.label}</span>
-                  <span>
-                    {feedback.delivery.clientBubble.speaker}:
-                    {feedback.delivery.clientBubble.text}
-                  </span>
-                </p>
-              {/if}
-              {#if feedback.coins.length}
-                <ul class="ship-coins" aria-label="Settled coins">
-                  {#each feedback.coins as coin (coin.index)}
-                    <li
-                      style:animation-delay={coin.index * 90 + "ms"}
-                      aria-label={coin.ariaLabel}
-                    >
-                      {formatCash(coin.amountCents)}
-                    </li>
-                  {/each}
-                </ul>
-              {/if}
-              {#if feedback.rainCloud}
-                <p class="ship-rain" aria-label={feedback.rainCloud.ariaLabel}>
-                  <span>{feedback.rainCloud.label}</span>
-                  {#each rainDrops as drop (drop)}
-                    <i class="ship-drop" style={`--drop:${drop}`}></i>
-                  {/each}
-                </p>
-              {/if}
-            </div>
-          {/if}
         </div>
       </div>
     {/if}
@@ -3809,6 +4040,728 @@
       animation: none !important;
       scroll-behavior: auto !important;
       transition: none !important;
+    }
+  }
+  /* The shell is the playfield. Management windows float above it. */
+  main {
+    --ink: #252443;
+    --gold: #ffce52;
+    --paper: #fff3d4;
+    --shell: 3px solid var(--ink);
+    --lift: 0 5px 0 var(--ink);
+    isolation: isolate;
+    padding: 0;
+    min-height: 100dvh;
+  }
+  main .wrap {
+    position: relative;
+    max-width: none;
+  }
+  .playing .wrap {
+    height: 100dvh;
+    min-height: 550px;
+    display: grid;
+    grid-template-rows: 70px minmax(0, 1fr);
+  }
+  .mapview .wrap {
+    padding: 0 16px 30px;
+    max-width: 1280px;
+  }
+  .wrap > .topbar {
+    padding: 12px 20px;
+    gap: 8px;
+    z-index: 4;
+    position: relative;
+    pointer-events: none;
+  }
+  .topbar > * {
+    pointer-events: auto;
+  }
+  .topbar .brand {
+    color: white;
+    font: 1000 clamp(17px, 2.1vw, 32px)/1 system-ui;
+    letter-spacing: -1.6px;
+    -webkit-text-stroke: 4px var(--ink);
+    paint-order: stroke fill;
+    text-shadow: 0 4px var(--ink);
+  }
+  .brand span {
+    color: var(--gold);
+  }
+  .topbar .tag {
+    display: none;
+  }
+  .topbar .connected {
+    display: block;
+    margin: 6px 0 0 1px;
+    font-size: 11px;
+    color: white;
+    text-shadow: 1px 1px 2px #2a2349;
+    background: #242443c9;
+    width: fit-content;
+    padding: 2px 7px;
+    border-radius: 6px;
+  }
+  .top-actions button,
+  .top-actions button.ghost,
+  .stage-anchors button,
+  .playing .hud .stat,
+  .branch-alert {
+    background: var(--paper);
+    color: var(--ink);
+    border: var(--shell);
+    border-radius: 13px;
+    box-shadow:
+      var(--lift),
+      inset 0 -4px #d8975955;
+    font-weight: 850;
+  }
+  .top-actions .journal-button {
+    background: var(--gold);
+  }
+  .playing .hud {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 10px;
+    z-index: 3;
+    margin: 0;
+  }
+  .playing .stat {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 13px;
+    white-space: nowrap;
+    height: 44px;
+  }
+  .playing .stat:first-child:before {
+    content: "$";
+    display: grid;
+    place-items: center;
+    color: #85470e;
+    border: 2px solid #995716;
+    border-radius: 50%;
+    background: var(--gold);
+    width: 23px;
+    height: 23px;
+    box-shadow: inset 0 3px #fff2a5;
+  }
+  .playing .stat strong {
+    font-size: 19px;
+  }
+  .playing .stat:first-child span,
+  .playing .stat small,
+  .playing .stat:nth-child(2) strong {
+    display: none;
+  }
+  .playing .stat:nth-child(2) span {
+    color: inherit;
+    font-size: 15px;
+  }
+  .playing .layout {
+    display: grid;
+    grid-row: 2;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    align-items: stretch;
+    gap: 4px;
+    min-height: 0;
+    padding: 0 0 20px;
+  }
+  .playing .layout > .column {
+    display: contents;
+  }
+  .playing .scene-card,
+  .playing .stage-shell,
+  .playing .workstation,
+  .playing .scene,
+  .playing .scene :global([data-renderer="stage"]) {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: none;
+    box-shadow: none;
+    background: transparent;
+    border-radius: 0;
+  }
+  .playing .scene-card {
+    grid-row: 1;
+  }
+  .playing .scene :global(canvas) {
+    filter: drop-shadow(0 14px 1px #26234754);
+  }
+  .playing .scene-heading {
+    display: none;
+  }
+  .playing .stage-overlay,
+  .playing .stage-anchors {
+    display: contents;
+  }
+  .playing .stage-anchor {
+    position: absolute;
+    top: 33%;
+    width: fit-content;
+    max-width: 165px;
+    padding: 10px 13px;
+    gap: 1px 8px;
+  }
+  .playing .stage-anchor:first-child {
+    left: 6%;
+  }
+  .playing .stage-anchor:last-child {
+    right: 6%;
+  }
+  .playing .stage-anchor span {
+    color: #494261;
+    font-size: 12px;
+  }
+  .playing .stage-anchor svg {
+    color: #493853;
+  }
+  .playing .stage-anchor:first-child:after {
+    content: "!";
+    position: absolute;
+    right: -9px;
+    top: -15px;
+    border: var(--shell);
+    border-radius: 20px;
+    background: #ff567b;
+    color: white;
+    width: 24px;
+    height: 24px;
+    font-weight: 900;
+    text-align: center;
+  }
+  .playing .stage-anchor:first-child:not(:has(.ring)):after {
+    display: none;
+  }
+  .playing .stage-time {
+    position: absolute;
+    bottom: 12px;
+    right: 14px;
+    width: min(32vw, 350px);
+    background: #252443ed;
+    padding: 5px;
+    border: 0;
+  }
+  .playing .stage-time .chip {
+    color: #fff7db;
+    background: #43446a;
+    border-color: #777497;
+  }
+  .playing .stage-time .chip[aria-pressed="true"],
+  .playing .stage-time .chip:nth-last-child(2) {
+    color: var(--ink);
+    background: #8ceac5;
+  }
+  .playing .stage-time button {
+    font-size: 11px;
+    min-height: 35px;
+  }
+  .playing .stage-shell > .meter {
+    position: absolute;
+    bottom: 12px;
+    left: 16px;
+    width: min(29vw, 330px);
+    color: white;
+    background: var(--ink);
+    padding: 9px 12px;
+    border-radius: 14px;
+  }
+  .stage-shell .meter-label span {
+    color: #f3dda5;
+  }
+  .stage-shell .fill {
+    background-color: #48e6b0;
+  }
+  .playing .monitor span {
+    background: #98f1ce;
+    color: var(--ink);
+    font-weight: 900;
+    border: 2px solid var(--ink);
+    box-shadow: 0 3px var(--ink);
+    font-size: 12px;
+    top: 85%;
+  }
+  .playing .desk-card {
+    grid-row: 2;
+    order: 0;
+    justify-self: center;
+    width: min(1080px, 95%);
+    background: var(--panel);
+    border: 4px solid var(--ink);
+    box-shadow:
+      0 7px var(--ink),
+      inset 0 0 0 4px #d7945738,
+      0 16px 30px #15132b40;
+    padding: 18px 22px;
+    gap: 12px;
+    border-radius: 21px;
+    position: relative;
+    max-height: 50dvh;
+    overflow: auto;
+  }
+  .playing .desk-card.offer-mode {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr 0.82fr;
+    align-items: center;
+    gap: 18px;
+  }
+  .caller {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    min-width: 0;
+  }
+  .portrait {
+    flex: 0 0 82px;
+    width: 82px;
+    height: 82px;
+    border: var(--shell);
+    border-radius: 14px;
+    box-shadow: 0 4px var(--ink);
+  }
+  .call-text,
+  .terms,
+  .start-job {
+    min-width: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .caller .job-head button {
+    padding: 2px 4px;
+    border: 0;
+    min-height: 28px;
+    color: var(--accent);
+    font-size: 12px;
+  }
+  .caller .job-copy h2 {
+    font-size: 25px;
+    font-weight: 900;
+  }
+  .caller .job-copy p,
+  .terms > strong {
+    font-size: 14px;
+    line-height: 1.3;
+  }
+  .terms .pace-picks button {
+    border: 2px solid var(--ink);
+    box-shadow: 0 3px var(--ink);
+    border-radius: 11px;
+    gap: 3px;
+    font-size: 13px;
+  }
+  .terms .pace-picks button[aria-pressed="true"] {
+    background: var(--gold);
+    color: var(--ink);
+    box-shadow:
+      0 3px var(--ink),
+      inset 0 2px #fff5b0;
+  }
+  .terms .pace-picks button[aria-pressed="true"] span {
+    color: inherit;
+  }
+  .terms .pace-note,
+  .start-job .hint {
+    font-size: 12px;
+    line-height: 1.3;
+    margin-top: 4px;
+  }
+  .playing .desk-card .go {
+    background: #71e7ab;
+    color: var(--ink);
+    border: var(--shell);
+    box-shadow:
+      var(--lift),
+      inset 0 -5px #14976450;
+    font-weight: 900;
+    border-radius: 14px;
+  }
+  .playing .desk-card > .receipt {
+    grid-column: 1/-1;
+    padding: 5px 9px;
+    font-size: 13px;
+  }
+  .offer-mode > .receipt p {
+    display: none;
+  }
+  .playing .build-mode {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .build-mode p,
+  .build-mode strong {
+    font-size: 14px;
+  }
+  .playing .review-mode {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: center;
+  }
+  .review-mode > .sample {
+    grid-row: 2/5;
+    grid-column: 1;
+    height: 158px;
+  }
+  .review-mode > .ai {
+    padding: 0;
+    font-size: 13px;
+  }
+  .review-mode > .directions {
+    margin: 0;
+  }
+  .review-mode > .go {
+    grid-column: 2;
+  }
+  .review-mode > p {
+    font-size: 14px;
+  }
+  .journal {
+    width: min(470px, 94vw);
+    max-height: 85dvh;
+    background: var(--bg);
+    color: var(--fg);
+    border: var(--shell);
+    box-shadow: var(--lift);
+    border-radius: 18px;
+    padding: 16px;
+  }
+  .journal[open] {
+    display: grid;
+    gap: 12px;
+  }
+  .journal::backdrop {
+    background: #1617359c;
+    backdrop-filter: blur(4px);
+  }
+  .branch-alert {
+    position: absolute;
+    top: 54%;
+    right: 6%;
+    background: #99e8cc;
+  }
+  .wrap > .notice,
+  .wrap > .error {
+    position: absolute;
+    z-index: 8;
+    top: 74px;
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
+    width: max-content;
+    max-width: 92vw;
+  }
+  .journal .ship-feedback {
+    order: 5;
+  }
+  .bug {
+    position: absolute;
+    background: none;
+    width: 64px;
+    height: 70px;
+    padding: 0;
+    transform: translate(-50%, -50%);
+    z-index: 2;
+  }
+  .bug svg {
+    animation: skitter 2s ease-in-out infinite;
+    display: block;
+    width: 48px;
+    margin: auto;
+    filter: drop-shadow(0 3px 0 white);
+  }
+  .bug b {
+    background: var(--ink);
+    color: #fff5c5;
+    padding: 2px 6px;
+    border-radius: 7px;
+  }
+  @keyframes skitter {
+    0%,
+    100% {
+      transform: translate(8%, 0%) rotate(-6deg);
+    }
+    50% {
+      transform: translate(-18%, -20%) rotate(6deg);
+    }
+  }
+  .victory {
+    position: absolute;
+    top: 45%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: grid;
+    text-align: center;
+    color: var(--gold);
+    font-size: clamp(28px, 4vw, 60px);
+    font-weight: 1000;
+    -webkit-text-stroke: 6px var(--ink);
+    paint-order: stroke fill;
+    text-shadow: 0 6px var(--ink);
+    pointer-events: none;
+    white-space: nowrap;
+    animation: cheer 0.35s ease-out;
+  }
+  .victory b {
+    font-size: 0.7em;
+    color: #acffcf;
+  }
+  .victory i {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 9px;
+    height: 16px;
+    background: hsl(var(--h) 95% 65%);
+    animation: confetti 1.7s ease-out both;
+  }
+  @keyframes cheer {
+    from {
+      scale: 0.6;
+      opacity: 0;
+    }
+  }
+  @keyframes confetti {
+    0% {
+      opacity: 1;
+    }
+    60% {
+      transform: translate(var(--dx), var(--dy)) rotate(330deg);
+    }
+    100% {
+      opacity: 0;
+      transform: translate(var(--dx), calc(var(--dy) + 130px)) rotate(670deg);
+    }
+  }
+  main[data-reduced-motion="true"] :is(.bug, .victory, .victory i) {
+    animation: none;
+  }
+  main[data-reduced-motion="true"] .victory i {
+    display: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bug,
+    .victory {
+      animation: none;
+    }
+    .victory i {
+      display: none;
+    }
+  }
+  @media (max-width: 1000px) {
+    .playing .stage-anchor {
+      max-width: 95px;
+      top: 13%;
+      padding: 8px;
+      display: flex;
+      align-items: center;
+    }
+    .playing .stage-anchor span,
+    .playing .journal-button span {
+      display: none;
+    }
+    .playing .stage-anchor:first-child {
+      left: 12px;
+    }
+    .playing .stage-anchor:last-child {
+      right: 12px;
+    }
+    .playing .desk-card.offer-mode {
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+    .start-job {
+      grid-column: 1/-1;
+      display: flex;
+      gap: 15px;
+      align-items: center;
+      justify-content: center;
+    }
+    .start-job .hint {
+      max-width: 200px;
+    }
+    .playing .desk-card {
+      padding: 14px;
+    }
+    .playing .stage-time {
+      width: 45vw;
+    }
+    .playing .stage-shell > .meter {
+      width: 45vw;
+    }
+  }
+  @media (max-width: 760px) {
+    .wrap > .topbar {
+      padding: 9px 10px;
+      align-items: flex-start;
+    }
+    .topbar .brand {
+      font-size: 17px;
+      letter-spacing: -1px;
+      margin: 0;
+      -webkit-text-stroke: 3px var(--ink);
+    }
+    .topbar .connected {
+      font-size: 9px;
+    }
+    .playing .wrap {
+      grid-template-rows: 94px minmax(0, 1fr);
+      min-height: 610px;
+    }
+    .playing .hud {
+      top: 54px;
+      gap: 6px;
+    }
+    .playing .hud .stat {
+      height: 32px;
+      padding: 3px 10px;
+      border-width: 2px;
+      box-shadow: 0 3px var(--ink);
+    }
+    .playing .stat strong,
+    .playing .stat:nth-child(2) span {
+      font-size: 14px;
+    }
+    .playing .stat:first-child:before {
+      height: 18px;
+      width: 18px;
+    }
+    .playing .layout {
+      padding-bottom: 13px;
+    }
+    .playing .desk-card.offer-mode,
+    .playing .desk-card.review-mode {
+      grid-template-columns: 1fr;
+      gap: 7px;
+    }
+    .playing .desk-card.review-mode {
+      display: flex;
+      align-items: stretch;
+      max-height: 56dvh;
+    }
+    .review-mode .sample {
+      flex: 0 0 95px;
+    }
+    .playing .desk-card.offer-mode {
+      max-height: 54dvh;
+    }
+    .playing .desk-card {
+      padding: 12px;
+      gap: 7px;
+    }
+    .playing .desk-card h2 {
+      font-size: 20px;
+    }
+    .playing .desk-card .go {
+      min-height: 42px;
+      font-size: 14px;
+      padding: 6px;
+      width: 100%;
+      margin-bottom: 5px;
+    }
+    .start-job .hint,
+    .terms > strong {
+      display: none;
+    }
+    .terms .pace-picks button {
+      padding: 5px 1px;
+      gap: 1px;
+    }
+    .caller .job-copy p,
+    .terms .pace-note {
+      font-size: 12px;
+    }
+    .call-text,
+    .caller .job-copy {
+      gap: 1px;
+    }
+    .portrait {
+      flex-basis: 58px;
+      width: 58px;
+      height: 58px;
+    }
+    .playing .stage-anchor {
+      top: 3%;
+      padding: 5px;
+      gap: 0;
+      min-height: 36px;
+    }
+    .stage-anchor strong {
+      font-size: 10px;
+    }
+    .playing .stage-time {
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 95%;
+      padding: 3px;
+    }
+    .playing .stage-shell > .meter {
+      top: 0;
+      bottom: auto;
+      width: 56%;
+      left: 22%;
+      padding: 5px;
+    }
+    .playing .meter-label {
+      justify-content: center;
+      margin: 0;
+      font-size: 11px;
+    }
+    .playing .meter-label span {
+      display: none;
+    }
+    .playing .stage-shell .track {
+      height: 6px;
+    }
+    .branch-alert {
+      font-size: 11px;
+      padding: 3px;
+      top: 76%;
+      right: 8px;
+    }
+    .top-actions button,
+    .top-actions button.ghost {
+      font-size: 11px;
+      padding: 5px;
+      border-width: 2px;
+      min-height: 32px;
+    }
+    .playing .workstation .cue-space {
+      top: 16%;
+      z-index: 3;
+    }
+    .playing .workstation .cue {
+      font-size: 12px;
+    }
+  }
+  @media (max-width: 760px) {
+    .playing .desk-card.review-mode > .go {
+      position: sticky;
+      bottom: 0;
+      flex-shrink: 0;
+    }
+    .review-mode > p {
+      margin: 0;
+      font-size: 12px;
+    }
+    .playing .desk-card.review-mode {
+      gap: 5px;
+    }
+    .review-mode .ai p {
+      margin: 4px 0;
+    }
+    .review-mode .directions {
+      gap: 3px;
     }
   }
 </style>

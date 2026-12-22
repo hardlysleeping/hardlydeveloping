@@ -28,9 +28,11 @@ Open http://127.0.0.1:4317 in a modern browser. No npm install is needed.
 Keep the terminal open while playing. Press Ctrl+C to stop.
 
 Choose your pace and click Build. Use the phone and pinboard for more controls.
+Catch a bug each workday for extra quality, up to three per project.
 Try both designs on the monitor, review one, approve and deliver. Ship all four
 different briefs to unlock seasons, specialist businesses and two vacant lots.
-Use City for the demand forecast and Team to hire or promote staff. Your portfolio lives in this browser at this address.
+Select the star to open Studio journal and hire staff. Assign them to offices in City to build
+while you work. Choose Review ready to bring their project to your desk. Your portfolio lives in this browser at this address.
 Download ZIPs before clearing browser data.
 
 For Manifest run node play.mjs --manifest to use your OpenCode harness settings.

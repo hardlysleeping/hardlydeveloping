@@ -10,6 +10,9 @@ import {
 } from "./city.ts";
 import {
   changeRequest,
+  branchProfile,
+  officeId,
+  specialists,
   seasonal,
   marketOpen,
   marketOffers,
@@ -206,6 +209,9 @@ export type StudioLedgerEntry = {
 };
 
 export type StudioProject = {
+  /** Present until the branch hands its finished build back to the founder. */
+  specialist?: SpecialistId;
+  catches?: number[];
   id: string;
   contractId: string;
   briefId: string;
@@ -271,12 +277,15 @@ export type StudioAction =
       briefId: string;
       optionalFeatureIds?: string[];
       allocation?: StudioAllocationId;
+      specialist?: SpecialistId;
     }
   | {
       type: "set_allocation";
       projectId: string;
       allocation: StudioAllocationId;
     }
+  | { type: "squash_bug"; projectId: string; day: number }
+  | { type: "take_review"; projectId: string }
   | { type: "acquire"; building: string; blueprint?: Blueprint }
   | { type: "recruit"; specialist: SpecialistId; level: number }
   | { type: "accept_change"; projectId: string }
@@ -504,9 +513,36 @@ export function stateProblem(state: unknown): string | null {
   }
   if (!Array.isArray(state.projects)) return "state.projects must be a list";
   if (!Array.isArray(state.ledger)) return "state.ledger must be a list";
+  const dispatched = new Set<string>();
+  const busyOffices = new Set<string>();
   for (const project of state.projects) {
     if (!isRecord(project) || typeof project.id !== "string")
       return "state.projects contain malformed projects";
+    if (
+      project.catches !== undefined &&
+      (!Array.isArray(project.catches) ||
+        project.catches.length > 3 ||
+        new Set(project.catches).size !== project.catches.length ||
+        project.catches.some((d) => !isSafeInt(d, 1) || d > Number(state.day)))
+    )
+      return "Invalid debug history";
+    if (project.specialist !== undefined) {
+      const id = project.specialist;
+      const office =
+        typeof project.briefId === "string" && officeId(project.briefId);
+      if (
+        typeof id !== "string" ||
+        !specialists.some((h) => h.id === id) ||
+        dispatched.has(id) ||
+        !office ||
+        busyOffices.has(office) ||
+        project.contractStatus !== "active" ||
+        !["developing", "review"].includes(String(project.status))
+      )
+        return "Invalid specialist assignment";
+      dispatched.add(id);
+      busyOffices.add(office);
+    }
     if (!isStudioAllocationId(project.allocation))
       return "state.projects allocation must be balanced, rush or craft";
     if (
@@ -655,8 +691,10 @@ export function weeklyNetCents(state: StudioState): number {
 
 export function activeProject(state: StudioState): StudioProject | null {
   return (
-    state.projects.find((project) =>
-      ["developing", "review", "accepted"].includes(project.status),
+    state.projects.find(
+      (project) =>
+        !project.specialist &&
+        ["developing", "review", "accepted"].includes(project.status),
     ) ?? null
   );
 }
@@ -665,7 +703,7 @@ export function currentProject(state: StudioState): StudioProject | null {
   return (
     activeProject(state) ??
     state.projects.findLast((project) => project.status === "delivered") ??
-    state.projects[state.projects.length - 1] ??
+    state.projects.findLast((p) => !p.specialist) ??
     null
   );
 }
@@ -709,6 +747,34 @@ function deadlineRiskFromSlack(slackDays: number): {
   return { bps, label: bps <= 5000 ? "moderate" : "high" };
 }
 
+export function canDebug(state: StudioState, p: StudioProject) {
+  return (
+    p.status === "developing" &&
+    !p.specialist &&
+    (p.catches?.length ?? 0) < 3 &&
+    !p.catches?.includes(state.day) &&
+    allocationPreview(state, p.id).projectedQualityBps < 10000
+  );
+}
+function polished(p: StudioProject, quality: number) {
+  return Math.min(10000, quality + (p.catches?.length ?? 0) * 200);
+}
+function productionProfile(
+  state: StudioState,
+  project: StudioProject,
+  id: StudioAllocationId,
+) {
+  if (!project.specialist) return teamProfile(state, id);
+  const hire = team(state).roster.find((h) => h.id === project.specialist)!;
+  const profile = branchProfile(hire.id, hire.level);
+  return {
+    ...allocationProfile("balanced"),
+    ...profile,
+    qualityModifierBps: profile.qualityBps - DEFAULT_STUDIO_QUALITY_BPS,
+    label: hire.name,
+  };
+}
+
 /**
  * Preview an allocation for a project without changing the state. Pass a
  * candidate allocation to forecast a potential reallocation, or omit it to
@@ -726,7 +792,7 @@ export function allocationPreview(
   const candidateId = allocationId ?? project.allocation;
   if (!isStudioAllocationId(candidateId))
     throw Error(`Unknown studio allocation ${JSON.stringify(candidateId)}`);
-  const profile = teamProfile(state, candidateId);
+  const profile = productionProfile(state, project, candidateId);
   const remaining =
     project.status === "developing" ? project.remainingWorkPoints : 0;
   const daysToFinish =
@@ -736,7 +802,7 @@ export function allocationPreview(
   const projectedLateDays = Math.max(0, -projectedSlackDays);
   const risk = deadlineRiskFromSlack(projectedSlackDays);
   const spent = project.work.spent;
-  const projectedQualityBps =
+  const weightedQuality =
     remaining > 0
       ? spent <= 0
         ? profile.qualityBps
@@ -745,6 +811,8 @@ export function allocationPreview(
               (spent + remaining),
           )
       : project.qualityBps;
+  const projectedQualityBps =
+    remaining > 0 ? polished(project, weightedQuality) : weightedQuality;
   const adjustment = qualityAdjustmentCents(
     project.feeCents,
     projectedQualityBps,
@@ -895,9 +963,12 @@ function tickDays(state: StudioState, days: number): StudioState {
     const nextDay = next.day + 1;
     const nextWeek = Math.ceil(nextDay / 7);
     const projects = next.projects.map((project) => {
+      // A finished branch build can wait for the founder without a late penalty.
+      if (project.specialist && project.status === "review")
+        return { ...project, deadlineDay: project.deadlineDay + 1 };
       if (project.status !== "developing" || project.remainingWorkPoints <= 0)
         return project;
-      const profile = teamProfile(next, project.allocation);
+      const profile = productionProfile(next, project, project.allocation);
       const applied = Math.min(
         profile.workPointsPerDay,
         project.remainingWorkPoints,
@@ -916,7 +987,8 @@ function tickDays(state: StudioState, days: number): StudioState {
       return {
         ...project,
         remainingWorkPoints: remaining,
-        qualityBps,
+        qualityBps:
+          remaining === 0 ? polished(project, qualityBps) : qualityBps,
         work: { ...project.work, spent: spentAfter },
         status: remaining === 0 ? ("review" as const) : project.status,
       };
@@ -1054,6 +1126,54 @@ export function reduceStudio(
     return { ok: true, state: { ...state, speed: action.speed } };
   }
 
+  if (action.type === "squash_bug") {
+    const target = activeProject(state);
+    if (
+      !hasOnlyKeys(action, ["type", "projectId", "day"]) ||
+      !target ||
+      target.id !== action.projectId ||
+      action.day !== state.day ||
+      !canDebug(state, target)
+    )
+      return reject(state, "wrong_project_state", "No bug to catch right now");
+    return {
+      ok: true,
+      state: updateProject(state, target.id, (p) => ({
+        ...p,
+        catches: [...(p.catches ?? []), state.day],
+      })),
+    };
+  }
+  if (action.type === "take_review") {
+    const job = findProject(state, action.projectId);
+    if (
+      !hasOnlyKeys(action, ["type", "projectId"]) ||
+      !job?.specialist ||
+      job.status !== "review" ||
+      activeProject(state)
+    )
+      return reject(
+        state,
+        "wrong_project_state",
+        "Finish your studio job before reviewing a completed branch build",
+      );
+    const { specialist, ...ready } = job;
+    // Delivery order determines the three jobs in each season.
+    return {
+      ok: true,
+      state: {
+        ...state,
+        projects: [...state.projects.filter((p) => p.id !== job.id), ready],
+        paused: true,
+      },
+    };
+  }
+  if ("projectId" in action && findProject(state, action.projectId)?.specialist)
+    return reject(
+      state,
+      "wrong_project_state",
+      "Bring the finished branch build into review first",
+    );
   if (action.type === "set_allocation") {
     if (!hasOnlyKeys(action, ["type", "projectId", "allocation"]))
       return reject(
@@ -1156,6 +1276,7 @@ export function reduceStudio(
     if (
       !hire ||
       !hire.available ||
+      hire.assignment ||
       hire.level + 1 !== action.level ||
       activeProject(state)
     )
@@ -1300,6 +1421,7 @@ export function reduceStudio(
           ? ["optionalFeatureIds"]
           : []),
         ...(Object.hasOwn(action, "allocation") ? ["allocation"] : []),
+        ...(Object.hasOwn(action, "specialist") ? ["specialist"] : []),
       ])
     )
       return reject(
@@ -1348,7 +1470,23 @@ export function reduceStudio(
       selectedAllocationId = action.allocation;
     }
     const allocation = teamProfile(state, selectedAllocationId);
-    if (activeProject(state))
+    const hire = team(state).roster.find((h) => h.id === action.specialist);
+    if (
+      Object.hasOwn(action, "specialist") &&
+      (!hire ||
+        !hire.level ||
+        hire.assignment ||
+        !officeId(action.briefId) ||
+        selectedAllocationId !== "balanced" ||
+        optionalIds.length)
+    )
+      return reject(
+        state,
+        "wrong_project_state",
+        "Assign an available hire to a city contract",
+      );
+    const branch = hire && branchProfile(hire.id, hire.level);
+    if (!branch && activeProject(state))
       return reject(
         state,
         "active_project_exists",
@@ -1412,6 +1550,7 @@ export function reduceStudio(
     }
     const project: StudioProject = {
       id: projectId,
+      ...(hire ? { specialist: hire.id } : {}),
       contractId,
       briefId: offer.briefId,
       categoryId: offer.categoryId,
@@ -1430,7 +1569,7 @@ export function reduceStudio(
       workPoints,
       remainingWorkPoints: workPoints,
       allocation: allocation.id,
-      qualityBps: allocation.qualityBps,
+      qualityBps: branch?.qualityBps ?? allocation.qualityBps,
       requiredFeatures: structuredClone(offer.requiredFeatures),
       optionalFeatures: structuredClone(selectedOptional),
       promisedActionIds: [...offer.tests],
@@ -1439,7 +1578,10 @@ export function reduceStudio(
       feeCents: offer.feeCents,
       depositCents,
       acceptedDay: state.day,
-      deadlineDay: state.day + offer.days,
+      deadlineDay:
+        state.day +
+        offer.days +
+        (branch ? branch.extraDays - team(state).days : 0),
       artifactId: null,
       candidateVersionId: null,
       approvedVersionId: null,

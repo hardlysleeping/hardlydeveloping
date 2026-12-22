@@ -28,6 +28,7 @@ export type StageOptions = {
   /** First fallback choice; the text fallback is tried if it fails. */
   fallback?: () => Renderer;
   /** Normalized position of the desk screen for the host's accessible control. */
+  transparent?: boolean;
   onMonitorPosition?: (x: number, y: number) => void;
   reducedMotion?: boolean;
 };
@@ -304,10 +305,10 @@ function buildRoom(three: ThreeModule): RoomRig {
   scene.add(fillLight);
 
   // Room shell and floor dressing.
-  box("floor", 4.6, 0.16, 4.2, 0x9c6b4a, 0, -0.08, 0);
+  box("floor", 4.6, 0.16, 4.2, 0xcd8655, 0, -0.08, 0);
   box("rug", 2.1, 0.04, 1.45, 0xb55f50, 0.3, 0.02, 0.85);
-  box("wall-back", 4.6, 2.6, 0.16, 0xf1ddc0, 0, 1.3, -2.03);
-  box("wall-side", 0.16, 2.6, 4.2, 0xe6cda8, -2.23, 1.3, 0);
+  box("wall-back", 4.6, 2.6, 0.16, 0xffe0b0, 0, 1.3, -2.03);
+  box("wall-side", 0.16, 2.6, 4.2, 0xb2d4cc, -2.23, 1.3, 0);
   box("baseboard-back", 4.6, 0.16, 0.06, 0xd9be97, 0, 0.08, -1.92);
   box("baseboard-side", 0.06, 0.16, 4.2, 0xd9be97, -2.12, 0.08, 0);
 
@@ -585,6 +586,114 @@ function buildRoom(three: ThreeModule): RoomRig {
   cylinder("rest-mug", 0.07, 0.08, 0.16, 0xf5ebd9, 0.42, 0.08, -0.1, beanbag);
   box("rest-side-table", 0.34, 0.06, 0.34, 0xa36a47, 0.42, 0.02, -0.1, beanbag);
 
+  // Timber plinth, painted trim, warm lamps and the studio bookshelf.
+  box("plinth", 4.66, 0.17, 4.26, 0x473348, 0, -0.235, 0);
+  box("edge-back", 4.72, 0.11, 0.23, 0x69435b, 0, 2.62, -2.03);
+  box("edge-left", 0.23, 0.11, 4.26, 0x69435b, -2.23, 2.62, 0);
+  box("post-left", 0.23, 2.65, 0.12, 0x825063, -2.23, 1.3, 2.08);
+  box("post-right", 0.13, 2.64, 0.22, 0x825063, 2.27, 1.3, -2.03);
+  for (let i = 0; i < 12; i++) {
+    box(
+      "floor-joint-" + i,
+      4.5,
+      0.005,
+      0.012,
+      0x76483d,
+      0,
+      0.002,
+      -1.83 + i * 0.342,
+    );
+    box(
+      "board-end-" + i,
+      0.012,
+      0.005,
+      0.34,
+      0x76483d,
+      ((i % 4) - 1.5) * 0.9,
+      0.002,
+      -1.66 + i * 0.342,
+    );
+  }
+  for (const k of [-1, 1]) {
+    box(
+      "woven-band-" + k,
+      0.065,
+      0.008,
+      1.42,
+      0xffce82,
+      0.3 + k * 0.89,
+      0.044,
+      0.85,
+    );
+    box(
+      "woven-line-" + k,
+      0.028,
+      0.008,
+      1.42,
+      0xffefba,
+      0.3 + k * 0.79,
+      0.044,
+      0.85,
+    );
+  }
+  box("shelf", 0.32, 0.08, 2.66, 0x714154, -2, 2.24, 0.18);
+  for (let i = 0; i < 13; i++) {
+    const h = 0.18 + (i % 3) * 0.048;
+    box(
+      "book-" + i,
+      0.19,
+      h,
+      0.106,
+      [0xe9665a, 0xffc345, 0x48bda2, 0x57528c][i % 4],
+      -2,
+      2.28 + h / 2,
+      -0.98 + i * 0.13,
+    );
+  }
+  for (let i = 0; i < 14; i++) {
+    const bulb = sphere(
+      "bulb-" + i,
+      0.045,
+      i % 2 ? 0xffb149 : 0xffefa8,
+      -2.08,
+      2.2 - 0.09 * Math.abs(Math.sin(i * 0.72)),
+      1.86 - i * 0.277,
+    );
+    bulb.material = material(0xffca75).clone();
+    (bulb.material as Three.MeshStandardMaterial).emissive.setHex(
+      i % 2 ? 0xff982a : 0xffdb81,
+    );
+  }
+  const glow = new three.PointLight(0xffb068, 1.4, 3);
+  glow.position.set(-1.68, 1.95, 0.52);
+  scene.add(glow);
+  for (let i = 0; i < 4; i++) {
+    const line = box(
+      "code-line-" + i,
+      0.13 + (i % 3) * 0.07,
+      0.026,
+      0.01,
+      0xfaffc2,
+      -0.11 + (i % 3) * 0.035,
+      0.108 - i * 0.067,
+      0.064,
+      monitor,
+    );
+    line.material = material(0xd4ffe7).clone();
+    line.material.emissive.setHex(i % 2 ? 0x46ebd1 : 0xffeaab);
+  }
+  for (let i = 0; i < 4; i++)
+    box(
+      "quilt-" + i,
+      1.13,
+      0.01,
+      0.036,
+      0xffcb8e,
+      0,
+      0.61,
+      0.57 + i * 0.08,
+      bed,
+    );
   const agentLayer = group("agents");
   const agents = createAgentStage(three, agentLayer);
 
@@ -774,7 +883,9 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
     const width = Math.max(1, Number(container.clientWidth) || 640);
     const height = Math.max(1, Number(container.clientHeight) || 360);
     const aspect = width / height;
-    const halfHeight = 2.9;
+    const halfHeight = options.transparent
+      ? Math.max(2.74, 3.42 / aspect)
+      : 2.9;
     rig.camera.left = -halfHeight * aspect;
     rig.camera.right = halfHeight * aspect;
     rig.camera.top = halfHeight;
@@ -802,9 +913,9 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
       background.setHex(mood.background);
     rig.hemisphere.color.setHex(mood.hemisphereSky);
     rig.hemisphere.groundColor.setHex(mood.hemisphereGround);
-    rig.hemisphere.intensity = mood.hemisphereIntensity;
+    rig.hemisphere.intensity = mood.hemisphereIntensity + 0.85;
     rig.keyLight.color.setHex(mood.key);
-    rig.keyLight.intensity = mood.keyIntensity;
+    rig.keyLight.intensity = mood.keyIntensity + 0.6;
     const sky = rig.scene.getObjectByName("sky") as Three.Mesh | undefined;
     if (sky && !Array.isArray(sky.material)) {
       (sky.material as Three.MeshStandardMaterial).color.setHex(mood.sky);
@@ -952,11 +1063,13 @@ export function createStageRenderer(options: StageOptions = {}): StageRenderer {
         ((module: ThreeModule, element: HTMLCanvasElement) =>
           new module.WebGLRenderer({
             canvas: element,
+            alpha: options.transparent ?? false,
             antialias: true,
           }) as unknown as WebGLLike);
       createdGl = factory(three, candidate);
       const stageCanvas = createdGl.domElement ?? candidate;
       createdRig = buildRoom(three);
+      if (options.transparent) createdRig.scene.background = null;
       createdDom = createStageDom(doc!, stageCanvas, reduced);
 
       if (fallback) {
