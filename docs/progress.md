@@ -4,6 +4,12 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
+## HS-131 · Keep a mature city legible — Done
+
+Played the four opening commissions through the staged UI with a mock provider, funded a throwaway browser profile, then bought or constructed all eight Port Juniper properties. The header read `8 / 8 owned · $787/wk costs` and advancing a week produced nine ledger change badges. On a 390 px phone view the edge building bubbles (north and south lots) were clipped off-screen, and both vacant lots defaulted to the name "Juniper Works", so their owned labels duplicated and overflowed. `labelShift()` in `apps/game/src/renderers/port.ts` now slides a bubble inward while its building anchor stays on screen, wired into `Port.svelte` as a CSS translate on compact maps. `City.svelte` gives the two lots distinct default names. Tests in `tests/transit.test.ts` cover the label shift; `tests/longcareer.py` plays the four commissions and all eight purchases at 1280×760 and 390×844, asserting the ownership header, nine change badges, no clipped labels and no horizontal scroll.
+
+Commands and outcomes: `npm run check` exit 0; `npm test` 156/156; `npm run build` exit 0; `node tests/transit.test.ts` 4/4; `tests/longcareer.py` passed; `python3 tests/smoke.py` via the Chromium environment passed. Remaining limits: only Chromium was exercised, and the long-career script edits the throwaway IndexedDB save to set opening cash rather than grinding the full economy. Next, improve how staff react to releases.
+
 ## HS-128 through HS-130 · Port Juniper and elevated transit
 
 The city now fills the playfield. The canvas and accessible building buttons use the same isometric coordinates and camera. Buyers can see a custom building before paying, and ownership, work and weekly ledger changes appear at their addresses. The waterfront includes an expressway across two bridges, ramps, local roads, pedestrians and harbor traffic. Station Road has an elevated double track, two platforms, animated doors, boarding passengers and a close-up timetable. More offices bring more commuters. Reduced motion parks the train without running city animation frames.

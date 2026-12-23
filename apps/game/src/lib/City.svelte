@@ -61,10 +61,16 @@
   let selected = $state("");
   let opened = $state("");
   let inspector = $state<HTMLElement>();
+  const defaultNames = ["Juniper Works", "Juniper Works 2"];
   function choose(id: string) {
     if (pending || busy) return;
     if (id === "home") return leave();
     if (id === "arcade") return openArcade();
+    if ((id === "north" || id === "south") && defaultNames.includes(plan.name))
+      plan = {
+        ...plan,
+        name: id === "north" ? "Juniper Works" : "Juniper Works 2",
+      };
     selected = id;
     message = "";
     opened = "";

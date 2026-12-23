@@ -2,7 +2,12 @@
   import { formatCash } from "../renderers/readout.ts";
   import { onMount } from "svelte";
   import { project, trainAt } from "../renderers/transit.ts";
-  import { portRenderer, type Camera, type Site } from "../renderers/port.ts";
+  import {
+    labelShift,
+    portRenderer,
+    type Camera,
+    type Site,
+  } from "../renderers/port.ts";
   let {
     sites,
     selected,
@@ -239,6 +244,7 @@
       {@const arcade = site.id === "arcade"}
       {@const job = site.progress !== undefined}
       {@const size = camera.scale}
+      {@const screenX = camera.x + u * size}
       <button
         class="place"
         onkeydown={key}
@@ -249,7 +255,10 @@
         class:owned={site.owned}
         class:home={site.id === "home"}
         class:lot={!site.owned && ["north", "south"].includes(site.id)}
-        style:left={camera.x + u * size + "px"}
+        style:left={screenX + "px"}
+        style:--label-shift={compact && !dragging
+          ? labelShift(screenX, portWidth, 62, 6) + "px"
+          : "0px"}
         style:top={camera.y + v * size + "px"}
         style:width={Math.max(40, (site.id === "station" ? 87 : 128) * size) +
           "px"}
@@ -509,6 +518,7 @@
     font-weight: 850;
     border-radius: 7px;
     padding: 3px 6px;
+    translate: var(--label-shift, 0px) 0;
     transform: translateY(50%);
     transition: transform 140ms ease;
   }

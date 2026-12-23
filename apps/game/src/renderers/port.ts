@@ -43,6 +43,18 @@ export const finishes = {
   berry: "#f48eb5",
 };
 export type Camera = { x: number; y: number; scale: number };
+
+// On narrow maps a label centred on an edge building would be clipped by the
+// viewport. Slide the bubble inward while its building is still on screen.
+export function labelShift(
+  x: number,
+  width: number,
+  half: number,
+  edge: number,
+) {
+  if (x < 0 || x > width || width < 2 * (half + edge)) return 0;
+  return Math.max(edge + half - x, 0) + Math.min(width - edge - half - x, 0);
+}
 const tau = Math.PI * 2;
 const ink = "#343457",
   cream = "#fff1cc",

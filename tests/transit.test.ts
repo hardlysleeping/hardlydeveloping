@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addresses } from "../apps/game/src/renderers/port.ts";
+import { addresses, labelShift } from "../apps/game/src/renderers/port.ts";
 import {
   express,
   roads,
@@ -9,6 +9,15 @@ import {
   stopY,
   stationX,
 } from "../apps/game/src/renderers/transit.ts";
+
+test("Edge building labels slide inside a narrow map, not off-screen anchors", () => {
+  assert.equal(labelShift(28, 390, 62, 6), 40);
+  assert.equal(labelShift(362, 390, 62, 6), -40);
+  assert.equal(labelShift(195, 390, 62, 6), 0);
+  assert.equal(labelShift(-40, 390, 62, 6), 0);
+  assert.equal(labelShift(430, 390, 62, 6), 0);
+  assert.equal(labelShift(80, 120, 62, 6), 0);
+});
 
 test("City access roads and ramps meet another street or continue out of town", () => {
   for (const road of roads) {
