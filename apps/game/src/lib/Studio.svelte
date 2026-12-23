@@ -1209,7 +1209,7 @@
   data-reduced-motion={settings.reducedMotion}
   style={themeStyle}
 >
-  {#if studio}<Skyline day={studio.day} />{/if}
+  {#if studio && !cityOpen}<Skyline day={studio.day} />{/if}
   <div class="wrap">
     <header class="topbar">
       <div>
@@ -1318,6 +1318,7 @@
       {#if cityOpen}
         <City
           {openArcade}
+          reduced={settings.reducedMotion}
           {studio}
           {catalog}
           {session}
@@ -4640,8 +4641,26 @@
     grid-template-rows: 70px minmax(0, 1fr);
   }
   .mapview .wrap {
-    padding: 0 16px 30px;
-    max-width: 1280px;
+    height: 100dvh;
+    overflow: clip;
+  }
+  .mapview .topbar .brand,
+  .mapview .topbar .connected {
+    display: none;
+  }
+  .mapview .wrap > .topbar {
+    align-items: flex-start;
+  }
+  .mapview .top-actions {
+    flex-wrap: nowrap;
+  }
+  .mapview .hud {
+    pointer-events: none;
+  }
+  @media (max-width: 760px) {
+    .mapview .wrap .hud {
+      top: 54px;
+    }
   }
   .wrap > .topbar {
     padding: 12px 20px;
@@ -4681,7 +4700,7 @@
   .top-actions button,
   .top-actions button.ghost,
   .stage-anchors button,
-  .playing .hud .stat,
+  :is(.playing, .mapview) .hud .stat,
   .branch-alert {
     background: var(--paper);
     color: var(--ink);
@@ -4695,7 +4714,7 @@
   .top-actions .journal-button {
     background: var(--gold);
   }
-  .playing .hud {
+  :is(.playing, .mapview) .hud {
     position: absolute;
     top: 12px;
     left: 50%;
@@ -4705,7 +4724,7 @@
     z-index: 3;
     margin: 0;
   }
-  .playing .stat {
+  :is(.playing, .mapview) .stat {
     display: flex;
     flex-direction: row;
     align-items: center;
@@ -4714,7 +4733,7 @@
     white-space: nowrap;
     height: 44px;
   }
-  .playing .stat:first-child:before {
+  :is(.playing, .mapview) .stat:first-child:before {
     content: "$";
     display: grid;
     place-items: center;
@@ -4726,15 +4745,15 @@
     height: 23px;
     box-shadow: inset 0 3px #fff2a5;
   }
-  .playing .stat strong {
+  :is(.playing, .mapview) .stat strong {
     font-size: 19px;
   }
-  .playing .stat:first-child span,
-  .playing .stat small,
-  .playing .stat:nth-child(2) strong {
+  :is(.playing, .mapview) .stat:first-child span,
+  :is(.playing, .mapview) .stat small,
+  :is(.playing, .mapview) .stat:nth-child(2) strong {
     display: none;
   }
-  .playing .stat:nth-child(2) span {
+  :is(.playing, .mapview) .stat:nth-child(2) span {
     color: inherit;
     font-size: 15px;
   }
@@ -5234,21 +5253,21 @@
       grid-template-rows: 94px minmax(0, 1fr);
       min-height: 610px;
     }
-    .playing .hud {
+    :is(.playing, .mapview) .hud {
       top: 54px;
       gap: 6px;
     }
-    .playing .hud .stat {
+    :is(.playing, .mapview) .hud .stat {
       height: 32px;
       padding: 3px 10px;
       border-width: 2px;
       box-shadow: 0 3px var(--ink);
     }
-    .playing .stat strong,
-    .playing .stat:nth-child(2) span {
+    :is(.playing, .mapview) .stat strong,
+    :is(.playing, .mapview) .stat:nth-child(2) span {
       font-size: 14px;
     }
-    .playing .stat:first-child:before {
+    :is(.playing, .mapview) .stat:first-child:before {
       height: 18px;
       width: 18px;
     }

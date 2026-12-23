@@ -4,6 +4,12 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
+## HS-128 through HS-130 · Port Juniper and elevated transit
+
+The city now fills the playfield. The canvas and accessible building buttons use the same isometric coordinates and camera. Buyers can see a custom building before paying, and ownership, work and weekly ledger changes appear at their addresses. The waterfront includes an expressway across two bridges, ramps, local roads, pedestrians and harbor traffic. Station Road has an elevated double track, two platforms, animated doors, boarding passengers and a close-up timetable. More offices bring more commuters. Reduced motion parks the train without running city animation frames.
+
+The scene reads game state and keeps its own animation time. Road users are decorative and do not model congestion or collision avoidance. Rail travel does not change the economy. Tests in tests/transit.test.ts check street connections, clearance around buildings and train timing. tests/port.py checks the station through a stop and departure, camera controls, weekly spending, reduced motion and phone navigation. The campaign covers ownership, construction and staff delegation. Chromium was used for visual checks. Other browser engines and low-end mobile performance remain unverified. Next, playtest the legibility of longer careers with all eight offices active.
+
 ## HS-125 through HS-127 · Creative direction, arcade rivals and research
 
 Players can request changes to a draft before checking it. The gateway only accepts a brief, variant, approval, request ID and optionally bounded notes and a validated current design. Successful drafts are checked, then saved with the revision count and time cost in one transaction. Subsequent edits after two revisions take one day. Stale, unchanged or failed responses cannot spend time. The notes are excluded from game saves. Earlier local drafts are still readable. Provider replies were mocked and real provider output quality remains untested.

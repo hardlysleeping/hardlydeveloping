@@ -2222,5 +2222,53 @@
     "status": "Done",
     "starter": "Planned",
     "order": 127
+  },
+  {
+    "id": "HS-128",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Presentation",
+    "title": "Walk the Port Juniper waterfront",
+    "depends": [
+      "HS-127"
+    ],
+    "work": "Replace the property grid with a continuous isometric harbor, a moving camera and direct building controls. Show changes at the affected office.",
+    "accept": "Select and inspect a property, preview and construct a custom office, see ownership and assignments on the street, then return to the studio.",
+    "area": "apps/game",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 128
+  },
+  {
+    "id": "HS-129",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Presentation",
+    "title": "Connect the coast highway and neighborhood streets",
+    "depends": [
+      "HS-128"
+    ],
+    "work": "Use shared paths for lanes, exits, the coastal bridges, traffic, crossings and pedestrian routes.",
+    "accept": "Street ends connect or continue out of town. Vehicles follow bends and clear the buildings.",
+    "area": "apps/game",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 129
+  },
+  {
+    "id": "HS-130",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Presentation",
+    "title": "Watch the elevated trains at Juniper Station",
+    "depends": [
+      "HS-129"
+    ],
+    "work": "Build a two-track viaduct across downtown and the harbor. Add station close-up, passengers, working doors, route signs and service times.",
+    "accept": "Each line slows to a stop before doors open, then departs in the correct direction. Reduced motion shows a still train. Station viewing spends no game time.",
+    "area": "apps/game",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 130
   }
 ]
