@@ -546,3 +546,57 @@ test("studio repository persists actions, reload, artifact link and no duplicate
     await db.delete();
   }
 });
+
+test("a project has two revisions, later edits spend a day, and stale or invalid designs never commit", () => {
+  const actions: StudioAction[] = [
+    { type: "accept_contract", briefId: cafe.briefId },
+    { type: "advance_day" },
+    { type: "advance_day" },
+  ];
+  let state = replayStudio(42, actions, offers);
+  const projectId = activeProject(state)!.id;
+  const save = (serial: number, headline: string) =>
+    ({
+      type: "save_design",
+      projectId,
+      serial,
+      revision: serial > 0,
+      draft: {
+        direction: "A",
+        model: "auto",
+        id: "job_00000000-0000-4000-8000-" + String(serial).padStart(12, "0"),
+        design: { headline, palette: "ocean", feature: "search" },
+      },
+    }) as const;
+  function apply(a: StudioAction) {
+    actions.push(a);
+    state = step(state, a);
+  }
+  apply(save(0, "First draft"));
+  failed(state, save(0, "Late reply"));
+  failed(state, save(1, "First draft"));
+  failed(state, save(1, "<b>Unsafe</b>"));
+  failed(state, { ...save(1, "New copy"), revision: false });
+  apply(save(1, "Fresh bread"));
+  apply(save(2, "Fresh coffee"));
+  assert.equal(state.day, 3);
+  assert.equal(activeProject(state)!.creative?.edits, 2);
+  apply({
+    type: "save_design",
+    projectId,
+    serial: 3,
+    draft: null,
+    revision: false,
+  });
+  assert.equal(activeProject(state)!.creative?.edits, 2);
+  failed(state, { ...save(4, "Morning rush"), revision: false });
+  apply(save(4, "Morning rush"));
+  assert.equal(state.day, 4);
+  assert.equal(activeProject(state)!.deadlineDay, 3);
+  failed(state, save(4, "Repeat"));
+  const fixture = reviewFixture(projectId);
+  failed(state, fixture.action);
+  apply({ ...fixture.action, designSerial: 5 });
+  failed(state, save(5, "Too late"));
+  assert.deepEqual(replayStudio(42, actions, offers), state);
+});

@@ -4,6 +4,14 @@ The starter has twelve offline unit tests, TypeScript checks, an Astro productio
 
 Remaining work includes real DeepSeek calls with approved credits, runtime isolation, job orchestration and resume, storage and migrations, fully extensible packs, UI review, versioned templates, economy, expansion and release qualification. No card is pre-closed.
 
+## HS-125 through HS-127 · Creative direction, arcade rivals and research
+
+Players can request changes to a draft before checking it. The gateway only accepts a brief, variant, approval, request ID and optionally bounded notes and a validated current design. Successful drafts are checked, then saved with the revision count and time cost in one transaction. Subsequent edits after two revisions take one day. Stale, unchanged or failed responses cannot spend time. The notes are excluded from game saves. Earlier local drafts are still readable. Provider replies were mocked and real provider output quality remains untested.
+
+New arcade releases record the selected variant with the checked version. Weekly crowds, rival sales and actual player sales drive the chart. The opening challenge awards 25 fans for outselling all three rivals. Existing releases keep their earlier sales rules. In a 12-week sweep at seed 42, 90% quality, zero preorders and no tournament, the accessible variant earned higher lifetime revenue on five action launch dates and six puzzle dates. The other dates favored the harder game. More seeds and human playtesting are needed to tune the economy.
+
+Shipments fund three permanent research tracks. Previous saves receive credit for completed work. Workshop and art upgrades affect the founder’s future work. Pitch upgrades apply when pricing new seasonal and City offers. Existing contracts retain their accepted price. Unit coverage includes stale requests, review locks, time costs, research spending and deterministic launch replay. Browser journeys cover paid-call approval with a mock provider, late delivery, research reload and competing releases. The launcher was checked without sending a real paid generation. Next, playtest longer careers and improve how staff react to releases.
+
 ## HS-124 · Juniper Arcade
 
 After the first four deliveries, the studio and City open Juniper Arcade. Players can fund a puzzle or action game, choose a pace against expected demand and launch the approved design. The cabinet reads that version from the portfolio in a sandboxed preview. Optional original game fields reuse the existing save format. Client contracts retain their settlement rules.

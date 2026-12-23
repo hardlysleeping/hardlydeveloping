@@ -5,7 +5,13 @@ export function formatCash(cents: number): string {
   if (!Number.isSafeInteger(cents))
     throw Error("Cash must be a whole number of cents");
   const whole = Math.abs(cents) / 100;
-  return (cents < 0 ? "-$" : "$") + whole.toLocaleString("en-US");
+  return (
+    (cents < 0 ? "-$" : "$") +
+    whole.toLocaleString("en-US", {
+      minimumFractionDigits: cents % 100 === 0 ? 0 : 2,
+      maximumFractionDigits: 2,
+    })
+  );
 }
 
 export function formatDayLine(scene: Scene): string {

@@ -222,6 +222,7 @@ test("scene projection is a frozen read-only view of game state", () => {
     },
   ]);
   assert.equal(formatStaffLine(alone), "Nobody on the floor");
+  assert.equal(formatCash(123450), "$1,234.50");
   assert.equal(formatCash(645000), "$6,450");
   assert.equal(formatCash(0), "$0");
   assert.equal(formatCash(-2500), "-$25");

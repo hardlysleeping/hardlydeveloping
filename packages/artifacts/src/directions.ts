@@ -7,34 +7,12 @@ export const directions = {
   app: ["Checklist", "Two-column board"],
   game: ["Five hits", "Dodge the decoy"],
 };
-export const enhancements = {
-  site: ["search", "budget"],
-  app: ["counter", "focus"],
-  game: ["streak", "accuracy"],
-};
-export type Design = {
-  headline: string;
-  feature: string;
-  palette: "orchid" | "ocean" | "citrus";
-};
-const colors = { orchid: "#723174", ocean: "#075967", citrus: "#964006" };
-
-export function parseDesign(raw: unknown, kind: StudioOffer["kind"]): Design {
-  const value = raw as Design;
-  if (
-    !value ||
-    typeof value !== "object" ||
-    Object.keys(value).sort().join(",") !== "feature,headline,palette" ||
-    typeof value.headline !== "string" ||
-    !/^[\p{L}\p{N} .,!?‘’'–-]{3,72}$/u.test(value.headline) ||
-    !value.headline.trim() ||
-    !enhancements[kind].includes(value.feature) ||
-    typeof value.palette !== "string" ||
-    !Object.hasOwn(colors, value.palette)
-  )
-    throw Error("Invalid product design");
-  return value;
-}
+import { colors, parseDesign, type Design } from "../../core/src/design.ts";
+export {
+  parseDesign,
+  enhancements,
+  type Design,
+} from "../../core/src/design.ts";
 
 // Only first-party modules can supply executable behavior. Model text is plain copy.
 const modules: Record<string, string> = {

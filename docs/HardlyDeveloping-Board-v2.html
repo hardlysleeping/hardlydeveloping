@@ -2184,6 +2184,54 @@
     "status": "Done",
     "starter": "Planned",
     "order": 124
+  },
+  {
+    "id": "HS-125",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Direct product edits before review",
+    "depends": [
+      "HS-124"
+    ],
+    "work": "Handle design notes with explicit provider consent and commit the draft and its time cost together.",
+    "accept": "The first two revisions cost no days. Reload, failure, no change, discarded drafts and stale replies preserve the correct allowance.",
+    "area": "packages/core + apps/gateway + apps/game",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 125
+  },
+  {
+    "id": "HS-126",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Launch into changing crowds and compete with rivals",
+    "depends": [
+      "HS-125"
+    ],
+    "work": "Link the selected arcade version to weekly events, sales, reviews, fans and chart rank.",
+    "accept": "Compare launch days, release two distinct games and reopen the chart after a reload.",
+    "area": "packages/core + apps/game",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 126
+  },
+  {
+    "id": "HS-127",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Simulation",
+    "title": "Research permanent studio upgrades from the first shipment",
+    "depends": [
+      "HS-126"
+    ],
+    "work": "Earn points for delivering, with a quality bonus. Invest in production, art or sales.",
+    "accept": "Costs rise with each tier, saved choices change play and duplicate purchases fail.",
+    "area": "packages/core + apps/game",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 127
   }
 ]</script><script>
 const $=id=>document.getElementById(id),items=JSON.parse($('data').textContent),key='hs.board.v2.107',stages=['Foundation','First contract','Real product pipeline','Studio and market','Release','Expansions','Long-term systems'],states=['Backlog','Ready','In progress','Review','Blocked','Done']

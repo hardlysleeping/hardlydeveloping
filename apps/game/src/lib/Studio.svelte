@@ -3,10 +3,21 @@
   import { base } from "../../../../extensions/base/index.ts";
   import { market } from "../../../../extensions/weekend-market/index.ts";
   import { studioOffers } from "../../../../extensions/base/offers.ts";
+  import {
+    includedRevisions,
+    validDraft,
+    sameDesign,
+    type DesignDraft,
+  } from "../../../../packages/core/src/design.ts";
+  import {
+    research,
+    tierCosts,
+  } from "../../../../packages/core/src/research.ts";
   import Skyline from "./Skyline.svelte";
   import Arcade from "./Arcade.svelte";
   import {
     genres,
+    launchForecast,
     results as gameResults,
   } from "../../../../packages/core/src/arcade.ts";
   import City from "./City.svelte";
@@ -26,7 +37,7 @@
     productFiles,
     directions,
     parseDesign,
-    type Design,
+    enhancements,
   } from "../../../../packages/artifacts/src/directions.ts";
   import ManagementDrawer from "./ManagementDrawer.svelte";
   import type { PackInput } from "./drawer.ts";
@@ -117,6 +128,13 @@
     journal?.close();
     error = "";
     arcade = "browse";
+  }
+  let labDialog = $state<HTMLDialogElement>();
+  let labOpen = $state(false);
+  const lab = $derived(research(studio ?? fallbackState));
+  function showLab() {
+    labOpen = true;
+    labDialog?.showModal();
   }
   let journal = $state<HTMLDialogElement>();
   let journalOpen = $state(false);
@@ -324,12 +342,11 @@
     }
   }
   let request = $state.raw<AbortController | null>(null);
-  let design = $state.raw<{
-    direction: "A" | "B";
-    design: Design;
-    id: string;
-    model: string;
-  } | null>(null);
+  let design = $state.raw<DesignDraft | null>(null);
+  let editText = $state("");
+  const revisionCount = $derived(project?.creative?.edits ?? 0);
+  const editing = $derived(!!design || !!project?.creative);
+  const timeCost = $derived(editing && revisionCount >= includedRevisions);
   let designStatus = $state("");
   let archive = $state<HTMLDialogElement>();
   let entries = $state.raw<
@@ -354,46 +371,51 @@
     }
   }
 
-  function saveDraft() {
-    if (!project) return;
-    const key = "hd.design." + saveId + "." + project.id;
-    try {
-      if (design) localStorage.setItem(key, JSON.stringify(design));
-      else localStorage.removeItem(key);
-    } catch {
-      designStatus =
-        "Browser storage unavailable. Review this design before reloading.";
-    }
+  // Older saves used a separate local draft. New designs, edit counts and
+  // any time cost now commit together in the studio transaction.
+  function clearLegacyDraft() {
+    if (project)
+      try {
+        localStorage.removeItem("hd.design." + saveId + "." + project.id);
+      } catch {
+        /* Browser storage may be disabled. */
+      }
   }
-
   function restoreDraft() {
     if (!project || project.status !== "review" || versionId) return;
     try {
-      const raw = JSON.parse(
-        localStorage.getItem("hd.design." + saveId + "." + project.id) ??
-          "null",
-      );
-      if (
-        !raw ||
-        !["A", "B"].includes(raw.direction) ||
-        !["auto", "deepseek-flash"].includes(raw.model) ||
-        !/^job_[a-f0-9-]{36}$/.test(raw.id)
-      )
-        return;
-      design = {
-        direction: raw.direction,
-        model: raw.model,
-        id: raw.id,
-        design: parseDesign(raw.design, project.kind),
-      };
+      const raw = project.creative
+        ? project.creative.draft
+        : JSON.parse(
+            localStorage.getItem("hd.design." + saveId + "." + project.id) ??
+              "null",
+          );
+      if (!validDraft(raw, project.kind)) return;
+      design = raw;
       direction = raw.direction;
       designStatus =
-        "Recovered design " + direction + " · " + design.design.feature;
+        "Recovered design " + direction + " · " + raw.design.feature;
     } catch {
       designStatus = "Saved draft unavailable. Both starters are available.";
     }
   }
-
+  async function discardDraft() {
+    if (!project || request || !design || busy) return;
+    if (
+      await runAction({
+        type: "save_design",
+        projectId: project.id,
+        serial: project.creative?.serial ?? 0,
+        draft: null,
+        revision: false,
+      })
+    ) {
+      design = null;
+      editText = "";
+      designStatus = "Back to the starter. Revision count kept.";
+      clearLegacyDraft();
+    }
+  }
   const viewerVersion = $derived(
     viewing && comparing && alternate?.artifactId === currentVersion?.artifactId
       ? alternate
@@ -428,13 +450,28 @@
     request = null;
     design = null;
     designStatus = "";
+    editText = "";
     direction = "A";
     alternate = null;
     comparing = false;
   }
 
   async function generateDesign() {
-    if (!session || !project || request || versionId || design || busy) return;
+    if (
+      !session ||
+      !project ||
+      request ||
+      versionId ||
+      busy ||
+      project.status !== "review"
+    )
+      return;
+    const edit = editText.trim();
+    if (editing && !edit) return;
+    const serial = project.creative?.serial ?? 0;
+    const revision = editing;
+    const paysDay = timeCost;
+    const source = design?.direction === direction ? design.design : undefined;
     const controller = new AbortController();
     request = controller;
     const id = "job_" + crypto.randomUUID();
@@ -452,6 +489,7 @@
           id,
           briefId: publicBrief(project.briefId),
           direction: choice,
+          ...(edit ? { edit, ...(source ? { current: source } : {}) } : {}),
           approve: true,
         }),
         signal: controller.signal,
@@ -467,13 +505,50 @@
         controller.signal.aborted ||
         project?.id !== target ||
         versionId ||
-        result.id !== id
+        result.id !== id ||
+        direction !== choice ||
+        (project.creative?.serial ?? 0) !== serial
       )
         return;
       const value = parseDesign(result.design, project.kind);
-      design = { direction: choice, design: value, id, model: result.model };
-      designStatus = `Design ${choice} · ${value.feature} · ${result.tokens ?? "unknown"} tokens. Try it before review.`;
-      saveDraft();
+      if (source && sameDesign(source, value)) {
+        designStatus = "No changes returned. Your revision and time are safe.";
+        return;
+      }
+      const draft = {
+        direction: choice,
+        design: value,
+        id,
+        model: result.model,
+      };
+      if (!validDraft(draft, project.kind)) throw Error("Invalid draft");
+      const offer = acceptedOffer(project);
+      if (!offer) throw Error("Missing brief");
+      const candidate = productFiles(offer, choice, value);
+      buildPreviewDocument(candidate);
+      if (
+        checkStarterFiles(candidate, project.requiredTestIds).some(
+          (c) => c.result !== "pass",
+        )
+      )
+        throw Error("Checks failed");
+      if (
+        !(await runAction({
+          type: "save_design",
+          projectId: target,
+          serial,
+          draft,
+          revision,
+        }))
+      ) {
+        designStatus =
+          "Couldn’t save this revision. Your previous design is unchanged.";
+        return;
+      }
+      design = draft;
+      editText = "";
+      designStatus = `Design ${choice} · ${value.feature} · ${result.tokens ?? "unknown"} tokens${paysDay ? " · 1 day spent" : ""}`;
+      clearLegacyDraft();
     } catch (e) {
       if (request === controller)
         designStatus = controller.signal.aborted
@@ -481,7 +556,7 @@
           : e instanceof Error && e.message === "Request limit reached."
             ? "Wait a few seconds before another request. The server allows 20 designs per session."
             : provider +
-              " couldn’t return a usable design. You can still play and ship both local options.";
+              " couldn’t return a usable design. Your current design and revision count are unchanged.";
     } finally {
       if (request === controller) request = null;
     }
@@ -683,6 +758,7 @@
     if (
       !state ||
       cityOpen ||
+      labOpen ||
       arcade ||
       journalOpen ||
       state.paused ||
@@ -819,7 +895,14 @@
   }
 
   function handleWindowKeydown(event: KeyboardEvent) {
-    if (arcade || viewer?.open || journalOpen || event.key !== "Escape") return;
+    if (
+      labOpen ||
+      arcade ||
+      viewer?.open ||
+      journalOpen ||
+      event.key !== "Escape"
+    )
+      return;
     if (cityOpen && !drawerOpen) {
       cityOpen = false;
       return;
@@ -1000,6 +1083,8 @@
         projectId: target.id,
         artifactId,
         versionId,
+        ...(target.original ? { arcadeDirection: chosen } : {}),
+        ...(target.creative ? { designSerial: target.creative.serial } : {}),
         digest: version.digest,
         checks,
       };
@@ -1017,7 +1102,7 @@
       loadedVersion = version;
       alternate = other;
       design = null;
-      saveDraft();
+      clearLegacyDraft();
       notice = "";
     } catch (reason) {
       error = describeError(reason);
@@ -1574,6 +1659,9 @@
                   <strong>✓ {project.title} shipped</strong> · {Math.round(
                     project.qualityBps / 100,
                   )}% quality
+                  <button class="research-key" onclick={showLab}>
+                    ✦ {lab.available} RP · Research
+                  </button>
                   <p>
                     {project.original
                       ? gameResults(studio, project).fans +
@@ -1767,7 +1855,28 @@
                     : "Pause building"}
                 </button>
               {:else if !active.artifactId}
-                <p>Switch between A and B to see what changes.</p>
+                {#if active.original}
+                  {@const prediction = launchForecast(
+                    studio.seed,
+                    studio.week,
+                    active.original.genre,
+                    direction,
+                    active.qualityBps,
+                    active.original.returning,
+                  )}
+                  <div class="crowd-call" aria-live="polite">
+                    <strong>★ {prediction.event.name}</strong>
+                    <span>{prediction.event.tip}</span>
+                    {#key direction}
+                      <b>
+                        {direction === "A"
+                          ? "Pick up & play · Bigger debut"
+                          : "Hard mode · More loyal fans"}
+                      </b>
+                      <span>Opening forecast · {prediction.copies} copies</span>
+                    {/key}
+                  </div>
+                {:else}<p>Switch between A and B to see what changes.</p>{/if}
                 {#if !popup && !viewing && !cityOpen && previewDoc}
                   <div class="sample">
                     <iframe
@@ -1803,12 +1912,56 @@
                     active.qualityBps / 100,
                   )}% quality
                 </p>
-                <div class="passed">
-                  {#each active.review?.checks ?? [] as check (check.id)}<span>
-                      {check.result === "pass" ? "✓" : "×"}
-                      {check.label}
-                    </span>{/each}
-                </div>
+                {#if active.original?.direction}
+                  {@const opening = launchForecast(
+                    studio.seed,
+                    studio.week,
+                    active.original.genre,
+                    active.original.direction,
+                    active.qualityBps,
+                    active.original.returning,
+                  )}
+                  {@const next = launchForecast(
+                    studio.seed,
+                    studio.week + 1,
+                    active.original.genre,
+                    active.original.direction,
+                    active.qualityBps,
+                    active.original.returning,
+                  )}
+                  {@const leader = opening.event.chart[0]}
+                  <div class="crowd-call">
+                    <strong>★ {opening.event.name} · Week {studio.week}</strong>
+                    <span>
+                      {leader.studio} leads the rivals with {leader.copies} copies.
+                      Beat them on opening day for 25 fans.
+                    </span>
+                    <b>
+                      Today · {opening.copies} copies · {formatCash(
+                        opening.gross,
+                      )}
+                    </b>
+                    <span>
+                      Next week · {next.event.name} · {next.copies} copies
+                    </span>
+                    <button
+                      class="chip"
+                      disabled={busy}
+                      onclick={() => runAction({ type: "advance_day" })}
+                    >
+                      Wait one day{studio.day % 7 === 0
+                        ? " · " + formatCash(expenses) + " costs"
+                        : ""}
+                    </button>
+                  </div>
+                {:else}
+                  <div class="passed">
+                    {#each active.review?.checks ?? [] as check (check.id)}<span>
+                        {check.result === "pass" ? "✓" : "×"}
+                        {check.label}
+                      </span>{/each}
+                  </div>
+                {/if}
                 <button
                   class="ghost"
                   onclick={() => {
@@ -1835,6 +1988,86 @@
             {/if}
           </section>
           <dialog
+            bind:this={labDialog}
+            class="lab"
+            aria-label="Studio research"
+            onclose={() => (labOpen = false)}
+          >
+            <header class="popup-head">
+              <h2>Studio research</h2>
+              <button onclick={() => labDialog?.close()}>Close</button>
+            </header>
+            <div class="lab-balance" role="status">
+              {#key lab.available}<b>✦ {lab.available} RP</b>{/key} · {lab.earned}
+              earned
+            </div>
+            <p>
+              Each shipment earns one research point. Hit 95% quality to earn
+              two. Each upgrade is permanent.
+            </p>
+            {#each lab.tracks as track (track.id)}
+              <div class="tech" class:reached={track.level > 0}>
+                <div class="tech-icon" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" shape-rendering="crispEdges">
+                    {#if track.id === "tools"}
+                      <path
+                        fill="#413463"
+                        d="M1 3h22v15H14v2h5v2H5v-2h5v-2H1z"
+                      />
+                      <path fill="#85ebc1" d="M3 5h18v11H3z" />
+                      <path fill="#282143" d="M12 6h5l-5 4h4l-7 5 2-4H7z" />
+                    {:else if track.id === "craft"}
+                      <path fill="#b9564c" d="M2 17h3v-6h7v7H9v3H2z" />
+                      <path
+                        fill="#452954"
+                        d="M7 10h3V7h3V4h3V1h5v5h-3v3h-3v3h-3v3H9z"
+                      />
+                      <path
+                        fill="#ffdd6a"
+                        d="M9 8h3v2h2v3h-3v-2H9zM2 2h2v6H2zM0 4h6v2H0z"
+                      />
+                    {:else}
+                      <path
+                        fill="#452954"
+                        d="M1 8h9V6h4V4h5v15h-5v-2h-4v-2H9v7H5v-7H1z"
+                      />
+                      <path
+                        fill="#ffca55"
+                        d="M4 10h8V8h4v7h-4v-2H4zM21 8h2v7h-2z"
+                      />
+                    {/if}
+                  </svg>
+                </div>
+                <div>
+                  <strong>{track.name} · Lv {track.level}</strong>
+                  <div class="tiers" aria-hidden="true">
+                    {#each tierCosts as cost, i (cost)}<i
+                        class:lit={track.level > i}
+                      ></i>{/each}
+                  </div>
+                  <span>{track.benefit} per level</span>
+                </div>
+                <button
+                  aria-label={track.name +
+                    " " +
+                    (track.cost
+                      ? "upgrade for " + track.cost + " RP"
+                      : "maxed out")}
+                  disabled={busy || !track.cost || lab.available < track.cost}
+                  onclick={() =>
+                    runAction({
+                      type: "research",
+                      discipline: track.id,
+                      level: track.level + 1,
+                    })}
+                >
+                  {track.cost ? "↑ " + track.cost + " RP" : "MAX"}
+                </button>
+              </div>
+            {/each}
+            {#if error}<p role="alert">{error}</p>{/if}
+          </dialog>
+          <dialog
             class="journal"
             aria-label="Studio journal"
             bind:this={journal}
@@ -1844,6 +2077,9 @@
               <h2>Studio journal</h2>
               <button onclick={() => journal?.close()}>Back to room</button>
             </header>
+            {#if lab.earned}<button onclick={showLab}>
+                ✦ Research · {lab.available} RP available
+              </button>{/if}
             {#if run.complete}<button onclick={openArcade}>
                 ★ Juniper Arcade · Fund or play a game
               </button>{/if}
@@ -2097,7 +2333,8 @@
             disabled={busy || !!request}
             onclick={() => (direction = i === 0 ? "A" : "B")}
           >
-            {choice} · {(project.briefId.startsWith("city.puzzle-")
+            {choice} · {(project.briefId.startsWith("city.puzzle-") ||
+            project.original?.genre === "puzzle"
               ? ["Number steps", "Quadratic steps"]
               : directions[project.kind])[i]}
           </button>
@@ -2114,46 +2351,88 @@
           </button>
         {/if}
       </div>
-      {#if !viewing}
-        <details class="ai" open={provider === "Manifest"}>
+      {#if !viewing && (session || design)}
+        <details class="ai" open={provider === "Manifest" && !project.original}>
           <summary>
-            {provider} · {design
-              ? "Design " + design.direction + " ready"
-              : session
-                ? "Design a feature"
-                : "Not configured"}
+            {design
+              ? "Design " + design.direction + " ready · Request changes"
+              : "Ask the team for a design"} · {provider}
           </summary>
-          {#if session || design}
-            {#if session && !design}<p class="small">
-                Send the public brief and design {direction} to add a tagline, colors
-                and a feature. One request uses up to 200 output tokens. Provider
-                charges may apply.
-              </p>
-              {#if request}
-                <button onclick={() => request?.abort()}>Cancel request</button>
-              {:else}
-                <button disabled={busy || !!design} onclick={generateDesign}>
-                  Approve one paid {provider} call
-                </button>
+          {#if session}
+            <div class="edit-desk">
+              {#if design && design.direction !== direction}
+                <p>
+                  Editing {direction} replaces the draft for {design.direction}.
+                  Switch back to keep working on it.
+                </p>
               {/if}
-            {/if}
-            <p role="status">{designStatus}</p>
-            {#if design}<button
-                class="chip"
-                onclick={() => {
-                  design = null;
-                  designStatus = "";
-                  saveDraft();
-                }}
-              >
-                Discard AI design
-              </button>{/if}
-          {:else}
-            <p class="small">
-              Run npm run play:manifest to use your OpenCode harness. Both
-              starter designs are free.
-            </p>
+              <label>
+                Design notes {editing ? "" : "(optional)"}
+                <input
+                  bind:value={editText}
+                  maxlength="240"
+                  disabled={busy || !!request}
+                  placeholder={project.kind === "game"
+                    ? "Ocean colors and a progress bar"
+                    : project.kind === "site"
+                      ? "Warmer colors and a budget filter"
+                      : "Hide completed tasks"}
+                />
+              </label>
+              <div class="edit-tickets" class:day-cost={timeCost}>
+                {#each Array(includedRevisions) as _, i (i)}<i
+                    class:spent={i < revisionCount}
+                    aria-hidden="true"
+                  >
+                    ★
+                  </i>{/each}
+                {#if timeCost}
+                  +1 workday if changed{!project.original &&
+                  studio &&
+                  studio.day >= project.deadlineDay
+                    ? " · late fee risk"
+                    : ""}
+                {:else}
+                  {includedRevisions - revisionCount}
+                  {revisionCount === 1 ? "revision" : "revisions"} left before edits
+                  cost a day
+                {/if}
+              </div>
+              <p class="small">
+                Sends your notes, public brief and current {direction} design to {provider}.
+                Edit the tagline, palette or feature ({enhancements[
+                  project.kind
+                ].join(" or ")}). Provider charges may apply.
+              </p>
+              <div class="edit-actions">
+                {#if request}
+                  <button disabled={busy} onclick={() => request?.abort()}>
+                    Cancel request
+                  </button>
+                {:else}
+                  <button
+                    disabled={busy || (editing && !editText.trim())}
+                    onclick={generateDesign}
+                  >
+                    {editing
+                      ? "Approve one paid " +
+                        provider +
+                        " edit" +
+                        (timeCost ? " · 1 day" : "")
+                      : "Approve one paid " + provider + " call"}
+                  </button>
+                {/if}
+                {#if design}<button
+                    class="chip"
+                    disabled={busy || !!request}
+                    onclick={discardDraft}
+                  >
+                    Discard AI design
+                  </button>{/if}
+              </div>
+            </div>
           {/if}
+          <p role="status">{designStatus}</p>
         </details>
       {/if}
     {/if}
@@ -3242,6 +3521,203 @@
     gap: 6px;
     flex-wrap: wrap;
     margin-block: 6px;
+  }
+  .lab {
+    color: var(--ink);
+    background: var(--panel);
+    margin: auto;
+    border: 4px solid var(--ink);
+    box-shadow: 0 7px var(--ink);
+    border-radius: 20px;
+    width: min(94vw, 510px);
+    max-height: 92dvh;
+    padding: 18px;
+  }
+  .lab::backdrop {
+    background: #151033b0;
+    backdrop-filter: blur(4px);
+  }
+  .lab h2 {
+    margin: 0;
+    font-size: 23px;
+  }
+  .lab p {
+    margin: 10px 0;
+    font-size: 14px;
+    line-height: 1.35;
+  }
+  .lab-balance {
+    margin-top: 12px;
+    background: #372e58;
+    border-radius: 12px;
+    padding: 10px 13px;
+    color: #fff3dc;
+  }
+  .lab-balance b {
+    display: inline-block;
+    font-size: 21px;
+    color: #ffdb70;
+    animation: pop-in 0.32s ease-out;
+  }
+  .tech {
+    display: grid;
+    grid-template-columns: 48px 1fr auto;
+    gap: 12px;
+    align-items: center;
+    padding: 13px 0;
+    border-top: 2px solid #49446939;
+  }
+  .tech span {
+    font-size: 13px;
+    display: block;
+  }
+  .tech .tech-icon {
+    border-radius: 10px;
+    background: #fed982;
+    display: grid;
+    place-items: center;
+    aspect-ratio: 1;
+    border: 2px solid #372e58;
+    box-shadow: 0 3px #372e58;
+  }
+  .tech:nth-of-type(3) .tech-icon {
+    background: #f59eb0;
+  }
+  .tech:nth-of-type(4) .tech-icon {
+    background: #90e7ca;
+  }
+  .tech-icon svg {
+    width: 74%;
+  }
+  .tech button,
+  .playing .research-key {
+    background: #ffdd73;
+    color: #2c2345;
+    font-weight: 900;
+    border: 2px solid #2c2345;
+    box-shadow: 0 3px #2c2345;
+    font-size: 13px;
+    padding: 9px;
+  }
+  .tech button:disabled {
+    opacity: 0.65;
+    background: #eae0cc;
+  }
+  .tech.reached strong {
+    color: var(--accent);
+  }
+  .tiers {
+    display: flex;
+    gap: 4px;
+    margin: 5px 0;
+  }
+  .tiers i {
+    width: 20%;
+    height: 7px;
+    border-radius: 2px;
+    background: #aca6af;
+  }
+  .tiers .lit {
+    background: #16a47c;
+    animation: pop-in 0.25s ease-out;
+  }
+  .playing .research-key {
+    padding: 4px 8px;
+    font-size: 12px;
+    margin-left: 6px;
+    min-height: 29px;
+  }
+  @media (max-width: 500px) {
+    .tech {
+      grid-template-columns: 38px 1fr auto;
+      gap: 8px;
+    }
+    .tech strong {
+      font-size: 14px;
+    }
+    .lab {
+      padding: 12px;
+    }
+    .playing .research-key {
+      margin: 4px 0;
+    }
+  }
+  .crowd-call {
+    display: grid;
+    gap: 4px;
+    border-radius: 12px;
+    background: #302749;
+    color: #fff8dd;
+    font-size: 13px;
+    line-height: 1.3;
+    padding: 10px 12px;
+  }
+  .crowd-call strong {
+    color: #ffda7c;
+  }
+  .crowd-call b {
+    color: #93f2d0;
+    animation: pop-in 0.22s ease-out;
+  }
+  .crowd-call .chip {
+    justify-self: start;
+    background: #fff4db;
+    color: #302749;
+  }
+  .edit-desk {
+    display: grid;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .edit-desk label {
+    font-weight: 800;
+  }
+  .edit-desk input {
+    margin-top: 4px;
+    width: 100%;
+    min-height: 40px;
+    padding: 7px 10px;
+    background: white;
+    border-radius: 8px;
+    border: 2px solid var(--ink);
+    color: #292343;
+    font: inherit;
+    font-size: 16px;
+  }
+  .edit-actions,
+  .edit-tickets {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .edit-tickets {
+    font-size: 12px;
+    font-weight: 800;
+  }
+  .edit-tickets i {
+    background: #ffce55;
+    border: 1px solid #322947;
+    color: #30264b;
+    border-radius: 5px;
+    padding: 0 4px;
+    font-style: normal;
+  }
+  .edit-tickets .spent {
+    background: transparent;
+    color: var(--muted);
+  }
+  .day-cost {
+    color: #a43733;
+  }
+  .ai .edit-desk p {
+    font-size: 12px;
+    line-height: 1.3;
+    margin: 0;
+  }
+  .edit-actions button {
+    padding: 7px;
+    font-size: 12px;
   }
   .ai {
     padding: 10px 0;
@@ -4507,8 +4983,29 @@
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
     align-items: center;
   }
+  @media (min-width: 761px) {
+    .playing .review-mode:has(> .sample):has(> .ai[open]) {
+      row-gap: 6px;
+      padding-block: 12px;
+    }
+    .playing .review-mode:has(> .ai[open]) > .sample {
+      grid-row: 2 / 5;
+    }
+    .playing .review-mode:has(> .sample) > .go {
+      grid-row: 5;
+      grid-column: 1;
+      align-self: start;
+      position: sticky;
+      bottom: 0;
+    }
+    .playing .review-mode:has(> .sample) > .ai {
+      grid-column: 2;
+      grid-row: 4 / 6;
+      align-self: start;
+    }
+  }
   .review-mode > .sample {
-    grid-row: 2/5;
+    grid-row: 2/4;
     grid-column: 1;
     height: 158px;
   }

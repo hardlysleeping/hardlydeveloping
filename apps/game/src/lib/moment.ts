@@ -36,6 +36,18 @@ export function studioMoment(
   if (prior?.work.spent === 0 && project && changeRequest(project))
     parts.push("New request on pinboard");
   switch (action.type) {
+    case "save_design":
+      parts.push(
+        !action.draft
+          ? "Draft discarded"
+          : action.revision
+            ? "Revision ready"
+            : "First draft ready",
+      );
+      break;
+    case "research":
+      parts.push("Research complete · Level " + action.level);
+      break;
     case "squash_bug":
       parts.push("Bug squashed! Quality up");
       break;

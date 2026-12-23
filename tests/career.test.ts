@@ -1,5 +1,9 @@
+import { research } from "../packages/core/src/research.ts";
 import {
   arcadeOffer,
+  arcadeWeek,
+  launchForecast,
+  weeklyChart,
   results,
   boxOffice,
   tournamentCost,
@@ -59,7 +63,12 @@ function career() {
     assert.equal(result.ok, false);
     assert.equal(state, result.state);
   }
-  function ship(offer: StudioOffer, amend = false, craft = false) {
+  function ship(
+    offer: StudioOffer,
+    amend = false,
+    craft = false,
+    arcadeDirection?: "A" | "B",
+  ) {
     act({
       type: "accept_contract",
       briefId: offer.briefId,
@@ -82,20 +91,27 @@ function career() {
     while (activeProject(state)?.status === "developing")
       act({ type: "advance_day" });
     const p = activeProject(state)!;
-    const files = starterForOffer({
-      ...offer,
-      requiredFeatures: p.requiredFeatures,
-      optionalFeatures: [],
-    });
+    const files = starterForOffer(
+      {
+        ...offer,
+        requiredFeatures: p.requiredFeatures,
+        optionalFeatures: [],
+      },
+      arcadeDirection,
+    );
     const checks = checkStarterFiles(files, p.requiredTestIds);
     assert.ok(
       checks.every((c) => c.result === "pass"),
       JSON.stringify(checks),
     );
-    const versionId = "ver_job" + state.nextId;
+    const versionId =
+      "ver_job" +
+      state.nextId +
+      (arcadeDirection ? (arcadeDirection === "A" ? "-1" : "-2") : "");
     act({
       type: "attach_artifact",
       artifactId: "art_job" + state.nextId,
+      ...(arcadeDirection ? { arcadeDirection } : {}),
       versionId,
       projectId,
       digest: "a".repeat(64),
@@ -393,4 +409,86 @@ test("past fans carry over to a new launch while earlier sales remain unchanged"
   assert.ok(second.original!.returning > 0);
   assert.equal(results(c.state, first).sales[0].cents, base);
   assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
+});
+
+test("shipping earns permanent research choices, premium work earns an extra point", () => {
+  const c = career();
+  const buy: StudioAction = { type: "research", discipline: "tools", level: 1 };
+  c.reject(buy);
+  c.ship(catalog[0]);
+  assert.equal(research(c.state).available, 1);
+  c.reject({ ...buy, level: 2 });
+  c.act(buy);
+  c.reject(buy);
+  assert.equal(team(c.state).work, 1);
+  assert.equal(research(c.state).available, 0);
+  c.ship(catalog[1], false, true);
+  assert.equal(research(c.state).available, 2);
+  c.act({ ...buy, discipline: "craft" });
+  assert.equal(team(c.state).quality, 100);
+  for (const job of catalog.slice(2)) c.ship(job);
+  const fees = c.offers.map((o) => o.feeCents);
+  const city = companyOffer(c.state, catalog, puzzle, 0, 0);
+  c.act({ ...buy, discipline: "sales" });
+  assert.deepEqual(
+    c.offers.map((o) => o.feeCents),
+    fees.map((fee) => Math.round((fee * 106) / 100)),
+  );
+  assert.equal(
+    companyOffer(c.state, catalog, puzzle, 0, 0).feeCents,
+    Math.round((city.feeCents * 106) / 100),
+  );
+  assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
+});
+test("arcade direction trades opening reach against loyalty and the weekly chart tracks actual sales", () => {
+  for (const direction of ["A", "B"] as const) {
+    const c = career();
+    for (const job of catalog) c.ship(job);
+    c.ship(arcadeOffer(c.state, catalog, "puzzle"), false, false, direction);
+    const p = c.state.projects.at(-1)!;
+    assert.equal(p.original?.direction, direction);
+    const launch = launchForecast(
+      42,
+      c.state.week,
+      "puzzle",
+      direction,
+      p.qualityBps,
+      0,
+    );
+    const opened = results(c.state, p);
+    assert.equal(opened.gross, launch.gross);
+    assert.equal(opened.beatRival, launch.beatsRival);
+    assert.equal(
+      opened.fans,
+      Math.floor(
+        (launch.copies * p.qualityBps) / (direction === "B" ? 24000 : 30000),
+      ) + (launch.beatsRival ? 25 : 0),
+    );
+    const chart = weeklyChart(c.state, c.state.week);
+    assert.equal(chart.length, 4);
+    assert.equal(
+      chart.find((row) => row.projectId === p.id)?.copies,
+      launch.copies,
+    );
+    assert.deepEqual(
+      chart.map((row) => row.copies),
+      chart.map((row) => row.copies).sort((a, b) => b - a),
+    );
+    c.act({ type: "advance_week" });
+    assert.equal(
+      weeklyChart(c.state, c.state.week).find((row) => row.projectId === p.id)
+        ?.copies,
+      results(c.state, p).sales[1].cents / 300,
+    );
+    assert.deepEqual(replayStudio(42, c.actions, catalog), c.state);
+  }
+  const week = [1, 2].find((n) => arcadeWeek(42, n).favorite === "A")!;
+  assert.ok(
+    launchForecast(42, week, "games", "A", 9000, 0).gross >
+      launchForecast(42, week, "games", "B", 9000, 0).gross,
+  );
+  assert.ok(
+    launchForecast(42, week + 1, "games", "B", 9000, 0).gross >
+      launchForecast(42, week + 1, "games", "A", 9000, 0).gross,
+  );
 });

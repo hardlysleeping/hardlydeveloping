@@ -29,10 +29,12 @@ Keep the terminal open while playing. Press Ctrl+C to stop.
 
 Choose your pace and click Build. Use the phone and pinboard for more controls.
 Catch a bug each workday for extra quality, up to three per project.
-Try both designs on the monitor, review one, approve and deliver. Ship all four
+Try both designs on the monitor. Optional design notes use your AI provider.
+The first two revisions cost no workdays. Each provider call can cost real money.
+Review one design, approve and deliver. Spend research points on upgrades. Ship all four
 different briefs to unlock seasons, specialist businesses and two vacant lots.
 At Juniper Arcade, name and fund a puzzle or action game. Choose a design,
-launch, then play it again or host a tournament. Check back for weekly sales.
+choose your crowd, compete with rivals and host a tournament. Check back for weekly sales.
 Select the star to open Studio journal and hire staff. Assign them to offices in City to build
 while you work. Choose Review ready to bring their project to your desk. Your portfolio lives in this browser at this address.
 Download ZIPs before clearing browser data.

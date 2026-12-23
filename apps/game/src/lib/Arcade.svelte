@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import {
     genres,
+    arcadeWeek,
+    weeklyChart,
     results,
     arcadeOffer,
     returningFans,
@@ -64,6 +66,9 @@
   );
   const profile = $derived(teamProfile(studio, pace));
   const days = $derived(Math.ceil(work / profile.workPointsPerDay));
+  const event = $derived(
+    arcadeWeek(studio.seed, Math.ceil((studio.day + days) / 7)),
+  );
   const forecast = $derived(
     demand(
       studio.seed,
@@ -200,10 +205,14 @@
           </button>
         {/each}
       </div>
-      <p>
-        Day {studio.day + days} forecast · {forecast}% demand. Higher quality
-        sells more copies. Cancelling forfeits the budget.
-      </p>
+      <div class="news">
+        <strong>★ {event.name} · Day {studio.day + days}</strong>
+        <span>{event.tip} {forecast}% demand.</span>
+        <span>
+          Rival to beat · {event.chart[0].title} ({event.chart[0].copies} copies)
+        </span>
+      </div>
+      <p>Cancel and you lose the budget.</p>
       {#if returning}<p class="quote">
           ★ {returning} returning fans will buy on launch day. Fans favor their favorite
           genre.
@@ -274,6 +283,32 @@
             <b class:loss={stats.profit < 0}>{money(stats.profit)}</b>Profit
           </div>
         </div>
+        {#if game.original?.direction}
+          {@const week = stats.sales.at(-1)?.week ?? studio.week}
+          {@const chart = weeklyChart(studio, week)}
+          {@const rank =
+            chart.findIndex((row) => row.projectId === game.id) + 1}
+          <details class="standings" open={launch && week === studio.week}>
+            <summary>Week {week} chart · #{rank} {game.title}</summary>
+            {#each chart as row, i (row.projectId || row.studio)}
+              <div
+                class:mine={row.projectId === game.id}
+                style:--delay={i * 70 + "ms"}
+              >
+                <strong>#{i + 1}</strong><span>
+                  {row.title} <em>· {row.studio}</em>
+                </span><strong>{row.copies}</strong>
+              </div>
+            {/each}
+          </details>
+          <small>
+            {stats.event.name} · {stats.beatRival
+              ? "★ Beat all rivals! +25 fans"
+              : "Opening target was " +
+                (stats.event.chart[0].copies + 1) +
+                " copies"}
+          </small>
+        {/if}
         <div class="chart" aria-label="Sales by week">
           {#each ["Open", "W1", "W2", "W3", "W4", "W5", "W6"] as label, i (i)}
             {@const sale = stats.sales[i]}
@@ -458,6 +493,59 @@
   svg {
     display: block;
     width: 100%;
+  }
+  .news,
+  .standings {
+    padding: 10px 12px;
+    background: #191433;
+    border-radius: 10px;
+    margin: 9px 0;
+    font-size: 13px;
+  }
+  .news {
+    display: grid;
+    gap: 5px;
+  }
+  .news strong,
+  .standings summary {
+    color: #ffda65;
+    font-weight: 900;
+  }
+  .standings summary {
+    cursor: pointer;
+  }
+  .standings div {
+    display: grid;
+    grid-template-columns: 28px 1fr auto;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 6px;
+    border-radius: 6px;
+    animation: rise 0.3s ease both;
+    animation-delay: var(--delay);
+  }
+  .standings em {
+    font-size: 11px;
+    font-style: normal;
+    opacity: 0.86;
+  }
+  .standings .mine {
+    background: #82e6c2;
+    color: #221c41;
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+  .reduced .standings div {
+    animation: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .standings div {
+      animation: none;
+    }
   }
   .quote {
     color: #f6cee8;

@@ -1,3 +1,4 @@
+import { pitchedFee } from "./research.ts";
 import type { StudioState, StudioOffer } from "./studio.ts";
 
 export const sectors = [
@@ -243,12 +244,14 @@ export function companyOffer(
     optionalFeatures: [],
     tests: [...template.tests, s.id],
     days: Math.ceil(work / 10) + days,
-    feeCents:
+    feeCents: pitchedFee(
+      state,
       Math.round(
         ((work * 39 + Math.round(s.price / 1000)) *
           index *
           (100 + floors * 5)) /
           10000,
       ) * 100,
+    ),
   };
 }

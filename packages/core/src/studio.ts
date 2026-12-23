@@ -1,4 +1,18 @@
 import {
+  research,
+  disciplines,
+  tierCosts,
+  type Discipline,
+  type Research,
+} from "./research.ts";
+import {
+  includedRevisions,
+  sameDesign,
+  validDraft,
+  type CreativeState,
+  type DesignDraft,
+} from "./design.ts";
+import {
   arcadeOffer,
   returningFans,
   validTitle,
@@ -224,6 +238,7 @@ export type StudioProject = {
   /** Present until the branch hands its finished build back to the founder. */
   specialist?: SpecialistId;
   catches?: number[];
+  creative?: CreativeState;
   id: string;
   contractId: string;
   briefId: string;
@@ -267,6 +282,7 @@ export type StudioProject = {
 };
 
 export type StudioState = {
+  research?: Research;
   schemaVersion: typeof STUDIO_SCHEMA_VERSION;
   companyId: string;
   seed: number;
@@ -298,7 +314,15 @@ export type StudioAction =
       projectId: string;
       allocation: StudioAllocationId;
     }
+  | { type: "research"; discipline: Discipline; level: number }
   | { type: "host_tournament"; projectId: string }
+  | {
+      type: "save_design";
+      projectId: string;
+      serial: number;
+      draft: DesignDraft | null;
+      revision: boolean;
+    }
   | { type: "squash_bug"; projectId: string; day: number }
   | { type: "take_review"; projectId: string }
   | { type: "acquire"; building: string; blueprint?: Blueprint }
@@ -311,6 +335,8 @@ export type StudioAction =
   | { type: "advance_week" }
   | {
       type: "attach_artifact";
+      designSerial?: number;
+      arcadeDirection?: "A" | "B";
       projectId: string;
       artifactId: string;
       versionId: string;
@@ -533,6 +559,18 @@ export function stateProblem(state: unknown): string | null {
   for (const project of state.projects) {
     if (!isRecord(project) || typeof project.id !== "string")
       return "state.projects contain malformed projects";
+    if (project.creative !== undefined) {
+      const c = project.creative;
+      if (
+        !isRecord(c) ||
+        !hasOnlyKeys(c, ["serial", "edits", "draft"]) ||
+        !isSafeInt(c.serial, 1) ||
+        !isSafeInt(c.edits) ||
+        Number(c.edits) > Number(c.serial) ||
+        (c.draft !== null && !validDraft(c.draft, project.kind as Category))
+      )
+        return "Invalid project design";
+    }
     if (!validOriginal(project, Number(state.day)))
       return "Invalid arcade game";
     if (
@@ -567,6 +605,19 @@ export function stateProblem(state: unknown): string | null {
       (project.qualityBps as number) > MAX_STUDIO_QUALITY_BPS
     )
       return "state.projects qualityBps must be an integer between 0 and 10000";
+  }
+  if (state.research !== undefined) {
+    if (
+      !isRecord(state.research) ||
+      Object.entries(state.research).some(
+        ([key, n]) =>
+          !disciplines.some((d) => d.id === key) ||
+          !isSafeInt(n, 1) ||
+          Number(n) > tierCosts.length,
+      ) ||
+      research(state as unknown as StudioState).available < 0
+    )
+      return "Invalid research investment";
   }
   const ledgerTypes = new Set<string>(STUDIO_LEDGER_TYPES);
   if (
@@ -1164,6 +1215,93 @@ export function reduceStudio(
     if (action.speed !== 1 && action.speed !== 4)
       return reject(state, "malformed_action", "speed must be 1 or 4");
     return { ok: true, state: { ...state, speed: action.speed } };
+  }
+
+  if (action.type === "research") {
+    if (
+      !hasOnlyKeys(action, ["type", "discipline", "level"]) ||
+      !isSafeInt(action.level, 1)
+    )
+      return reject(state, "malformed_action", "Choose a research level");
+    const lab = research(state);
+    const track = lab.tracks.find((t) => t.id === action.discipline);
+    if (
+      !track ||
+      action.level !== track.level + 1 ||
+      !track.cost ||
+      lab.available < track.cost
+    )
+      return reject(
+        state,
+        "wrong_project_state",
+        "That research level is unavailable",
+      );
+    return {
+      ok: true,
+      state: {
+        ...state,
+        research: { ...state.research, [track.id]: action.level },
+      },
+    };
+  }
+
+  if (action.type === "save_design") {
+    const p = activeProject(state);
+    if (
+      !hasOnlyKeys(action, [
+        "type",
+        "projectId",
+        "serial",
+        "draft",
+        "revision",
+      ]) ||
+      typeof action.revision !== "boolean" ||
+      !isSafeInt(action.serial)
+    )
+      return reject(state, "malformed_action", "Invalid design request");
+    if (
+      !p ||
+      p.id !== action.projectId ||
+      p.status !== "review" ||
+      p.artifactId ||
+      action.serial !== (p.creative?.serial ?? 0)
+    )
+      return reject(
+        state,
+        "wrong_project_state",
+        "The design changed. Reload before trying again.",
+      );
+    const old = p.creative?.draft;
+    const draft = action.draft;
+    if (draft === null) {
+      if (action.revision || (p.creative && !old))
+        return reject(state, "wrong_project_state", "Nothing to discard");
+    } else {
+      if (!validDraft(draft, p.kind) || (p.creative && !action.revision))
+        return reject(state, "malformed_action", "Invalid design");
+      if (
+        old &&
+        (old.id === draft.id ||
+          (old.direction === draft.direction &&
+            sameDesign(old.design, draft.design)))
+      )
+        return reject(
+          state,
+          "wrong_project_state",
+          "The design did not change",
+        );
+    }
+    const edits = (p.creative?.edits ?? 0) + Number(action.revision);
+    const updated = updateProject(state, p.id, (item) => ({
+      ...item,
+      creative: {
+        serial: action.serial + 1,
+        edits,
+        draft: structuredClone(draft),
+      },
+    }));
+    const costsDay = action.revision && edits > includedRevisions;
+    return { ok: true, state: costsDay ? tickDays(updated, 1) : updated };
   }
 
   if (action.type === "squash_bug") {
@@ -1778,6 +1916,10 @@ export function reduceStudio(
         "versionId",
         "digest",
         "checks",
+        ...(Object.hasOwn(action, "arcadeDirection")
+          ? ["arcadeDirection"]
+          : []),
+        ...(Object.hasOwn(action, "designSerial") ? ["designSerial"] : []),
       ])
     )
       return reject(
@@ -1823,6 +1965,25 @@ export function reduceStudio(
         "invalid_artifact",
         "This project already has an artifact version",
       );
+    if (
+      Object.hasOwn(action, "arcadeDirection") &&
+      (!project.original ||
+        (action.arcadeDirection !== "A" && action.arcadeDirection !== "B") ||
+        !action.versionId.endsWith(
+          action.arcadeDirection === "A" ? "-1" : "-2",
+        ))
+    )
+      return reject(
+        state,
+        "invalid_artifact",
+        "Launch the checked arcade design",
+      );
+    if (action.designSerial !== project.creative?.serial)
+      return reject(
+        state,
+        "invalid_artifact",
+        "The design changed. Reload before checking it.",
+      );
     if (!validChecks(action.checks, project))
       return reject(
         state,
@@ -1831,6 +1992,9 @@ export function reduceStudio(
       );
     const next = updateProject(state, project.id, (p) => ({
       ...p,
+      ...(p.original && action.arcadeDirection
+        ? { original: { ...p.original, direction: action.arcadeDirection } }
+        : {}),
       artifactId: action.artifactId,
       candidateVersionId: action.versionId,
       artifactDigest: action.digest,

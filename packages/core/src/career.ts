@@ -1,3 +1,4 @@
+import { pitchedFee } from "./research.ts";
 import type {
   StudioOffer,
   StudioState,
@@ -82,8 +83,9 @@ export function team(state: StudioState) {
   return {
     roster,
     delivered,
-    work: dev.assignment ? 0 : dev.level * 4,
-    quality: qa.assignment ? 0 : qa.level * 400,
+    work: (dev.assignment ? 0 : dev.level * 4) + (state.research?.tools ?? 0),
+    quality:
+      (qa.assignment ? 0 : qa.level * 400) + (state.research?.craft ?? 0) * 100,
     days: lead.assignment ? 0 : lead.level,
     payroll: roster.reduce((n, item) => n + item.level * item.wage, 0),
   };
@@ -244,7 +246,7 @@ export function marketOffers(
       clientPriority: reason + " " + offer.clientPriority,
       days,
       baseWorkPoints: work,
-      feeCents: Math.round((feeCents * index) / 100),
+      feeCents: pitchedFee(state, Math.round((feeCents * index) / 100)),
       optionalFeatures: [],
       constraints: [
         ...offer.constraints,

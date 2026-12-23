@@ -1,4 +1,5 @@
 import type { StudioOffer, StudioProject, StudioState } from "./studio.ts";
+import { nextRng } from "./rng.ts";
 import { companyOffer, demand, puzzle, sectors } from "./city.ts";
 
 export const genres = {
@@ -18,7 +19,9 @@ export const genres = {
   },
 } as const;
 export type Genre = keyof typeof genres;
+export type Direction = "A" | "B";
 export type Original = {
+  direction?: Direction;
   genre: Genre;
   returning: number;
   launchDay?: number;
@@ -56,6 +59,7 @@ export function validOriginal(p: Record<string, unknown>, day: number) {
   if (o === undefined) return p.path !== "original";
   if (
     !o ||
+    (o.direction !== undefined && o.direction !== "A" && o.direction !== "B") ||
     typeof o.genre !== "string" ||
     !Object.hasOwn(genres, o.genre) ||
     !Number.isSafeInteger(o.returning) ||
@@ -83,6 +87,103 @@ export function validOriginal(p: Record<string, unknown>, day: number) {
         o.tournamentDay <= o.launchDay + 7 * salesWeeks))
   );
 }
+// Crowd events and rival releases are a forecast of the same seeded week.
+// Reading a chart never consumes simulation RNG.
+const crowds = [
+  {
+    name: "Pier carnival",
+    favorite: "A",
+    tip: "Families want something everyone can play.",
+  },
+  {
+    name: "League finals",
+    favorite: "B",
+    tip: "The league wants a real challenge.",
+  },
+  {
+    name: "Ferry festival",
+    favorite: "A",
+    tip: "Visitors have time for one quick round.",
+  },
+  {
+    name: "Midnight marathon",
+    favorite: "B",
+    tip: "Regulars are hunting for a new high score.",
+  },
+] as const;
+const rivals = [
+  ["Tiny Comet", "Meteor Mice", "Pocket Nebula", "Lunar Laundry"],
+  ["Drift Labs", "Ferry Frenzy", "Neon Oars", "Drift Derby"],
+  ["Jam Jar", "Jam Session", "Bee Line", "Toast Patrol"],
+] as const;
+export function arcadeWeek(seed: number, week: number) {
+  const crowd = crowds[(seed + week) % crowds.length];
+  let roll = nextRng((seed + week * 997) >>> 0);
+  const chart = rivals
+    .map(([studio, ...titles], i) => {
+      roll = nextRng(roll);
+      return {
+        studio,
+        title: titles[(roll >>> 16) % titles.length],
+        copies: 65 + i * 28 + ((roll >>> 8) % 105),
+      };
+    })
+    .sort((a, b) => b.copies - a.copies);
+  return { ...crowd, chart };
+}
+export function launchForecast(
+  seed: number,
+  week: number,
+  genre: Genre,
+  direction: Direction,
+  qualityBps: number,
+  returning: number,
+) {
+  const event = arcadeWeek(seed, week);
+  const g = genres[genre];
+  const index = demand(seed, week, g.market);
+  const appeal = Math.max(10, Math.round(qualityBps / 100) * 4 - 260);
+  const reach =
+    (direction === "A" ? 130 : 83) + (direction === event.favorite ? 55 : 0);
+  const copies =
+    Math.round((g.audience * index * appeal * reach) / 1000000) + returning;
+  return {
+    event,
+    copies,
+    index,
+    gross: copies * g.price,
+    beatsRival: copies > event.chart[0].copies,
+  };
+}
+
+export function weeklyChart(state: StudioState, week: number) {
+  const chart: {
+    studio: string;
+    title: string;
+    copies: number;
+    projectId: string;
+  }[] = arcadeWeek(state.seed, week).chart.map((row) => ({
+    ...row,
+    projectId: "",
+  }));
+  const entries = state.ledger.filter(
+    (row) => row.week === week && row.type === "product_sale",
+  );
+  for (const p of state.projects) {
+    if (!p.original?.launchDay) continue;
+    const entry = entries.find(
+      (e) => e.sourceKey === "arcade:" + p.id + ":" + e.day,
+    );
+    if (entry)
+      chart.push({
+        studio: "Your studio",
+        title: p.title,
+        projectId: p.id,
+        copies: entry.cents / genres[p.original.genre].price,
+      });
+  }
+  return chart.sort((a, b) => b.copies - a.copies);
+}
 // A cabinet pays once on opening day and on each weekly anniversary.
 // The player sees demand in advance. Reviews and the launch crowd depend on finished quality.
 export function boxOffice(seed: number, p: StudioProject, day: number) {
@@ -91,13 +192,29 @@ export function boxOffice(seed: number, p: StudioProject, day: number) {
   const age = (day - o.launchDay) / 7;
   if (!Number.isInteger(age) || age < 0 || age > salesWeeks) return 0;
   const g = genres[o.genre];
-  const interest = demand(seed, Math.ceil(day / 7), g.market);
+  const week = Math.ceil(day / 7);
+  if (o.direction && age === 0)
+    return launchForecast(
+      seed,
+      week,
+      o.genre,
+      o.direction,
+      p.qualityBps,
+      o.returning,
+    ).gross;
+  const interest = demand(seed, week, g.market);
   const appeal = Math.max(10, Math.round(p.qualityBps / 100) * 4 - 260);
   const boost =
     o.tournamentDay && day >= o.tournamentDay && day < o.tournamentDay + 14
       ? 75
       : 0;
-  const retention = [100, 90, 73, 56, 40, 25, 13][age] + boost;
+  // Friendly games open strong. Challenge games reward repeat play.
+  const retention =
+    (o.direction === "A"
+      ? [100, 92, 70, 53, 35, 23, 11]
+      : o.direction === "B"
+        ? [100, 94, 80, 62, 48, 34, 18]
+        : [100, 90, 73, 56, 40, 25, 13])[age] + boost;
   const buyers = Math.round(
     (g.audience * interest * appeal * retention) / 1000000,
   );
@@ -113,22 +230,39 @@ export function results(state: StudioState, p: StudioProject) {
       e.sourceKey.startsWith("arcade:" + p.id + ":"),
   );
   const gross = sales.reduce((n, e) => n + e.cents, 0);
-  const fans = Math.floor(((gross / g.price) * p.qualityBps) / 30000);
+  const event = arcadeWeek(state.seed, Math.ceil(launch / 7));
+  const beatRival =
+    !!o.direction && (sales[0]?.cents ?? 0) / g.price > event.chart[0].copies;
+  const fans =
+    Math.floor(
+      ((gross / g.price) * p.qualityBps) /
+        (o.direction === "B" ? 24000 : 30000),
+    ) + (beatRival ? 25 : 0);
   const end = launch + 7 * salesWeeks;
   const next = launch + 7 * sales.length;
   return {
     sales,
+    event,
+    beatRival,
     gross,
     fans,
     end,
     next: next <= end ? next : null,
     profit: gross - g.budget - (o.tournamentDay ? tournamentCost : 0),
     review:
-      p.qualityBps >= 9600
-        ? "I missed the last ferry playing this. Worth it."
-        : p.qualityBps >= 9000
-          ? "One more round turned into ten."
-          : "Fun idea, but it feels rushed.",
+      o.direction && p.qualityBps >= 8800
+        ? o.direction === "A"
+          ? event.favorite === "A"
+            ? "My little brother beat me on his first try. Rematch!"
+            : "Easy to pick up. I ran out of things to master."
+          : event.favorite === "B"
+            ? "The whole league is chasing my score."
+            : "Brutal first round. The regulars love it, though."
+        : p.qualityBps >= 9600
+          ? "I missed the last ferry playing this. Worth it."
+          : p.qualityBps >= 9000
+            ? "One more round turned into ten."
+            : "Fun idea, but it feels rushed.",
     demand: demand(state.seed, Math.ceil(launch / 7), g.market),
   };
 }
