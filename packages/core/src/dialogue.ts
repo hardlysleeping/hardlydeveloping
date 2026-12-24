@@ -1219,3 +1219,77 @@ export function fallbackDialogue(request: DialogueRequest): readonly DialogueLin
   }
   return parseDialogueResponse({ lines }, cast, request.kind);
 }
+
+// ---- Pure transition beat detection ----
+
+function isOriginalProject(project: Pick<StudioProject, "original" | "path">): boolean {
+  return Boolean(project.original) || project.path === "original";
+}
+
+export function dialogueBeats(
+  before: StudioState,
+  after: StudioState,
+): readonly DialogueBeat[] {
+  const beforeById = new Map(
+    before.projects.map((project) => [project.id, project]),
+  );
+  const beats: DialogueBeat[] = [];
+
+  // First pass in stable after-project order: requirements, reviews, deliveries.
+  for (const project of after.projects) {
+    const prior = beforeById.get(project.id);
+    if (
+      !prior &&
+      project.path === "contract" &&
+      !isOriginalProject(project)
+    ) {
+      beats.push({
+        key: `requirements:${project.id}`,
+        kind: "beat",
+        trigger: "requirements",
+        projectId: project.id,
+      });
+    }
+    const wasFounderReviewable =
+      prior?.status === "review" && !prior.specialist;
+    if (
+      project.status === "review" &&
+      !project.specialist &&
+      !wasFounderReviewable
+    ) {
+      beats.push({
+        key: `review:${project.id}`,
+        kind: "beat",
+        trigger: "review",
+        projectId: project.id,
+      });
+    }
+    if (
+      project.status === "delivered" &&
+      prior?.status !== "delivered" &&
+      !isOriginalProject(project)
+    ) {
+      beats.push({
+        key: `delivery:${project.id}`,
+        kind: "beat",
+        trigger: "delivery",
+        projectId: project.id,
+      });
+    }
+  }
+
+  // Second pass: all releases after every delivery beat in project order.
+  for (const project of after.projects) {
+    const prior = beforeById.get(project.id);
+    if (project.status === "delivered" && prior?.status !== "delivered") {
+      beats.push({
+        key: `release:${project.id}`,
+        kind: "social",
+        trigger: "release",
+        projectId: project.id,
+      });
+    }
+  }
+
+  return deepFreeze(beats);
+}

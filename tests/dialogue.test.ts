@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { studioOffers } from "../extensions/base/offers.ts";
 import { arcadeOffer } from "../packages/core/src/arcade.ts";
+import { marketOffers } from "../packages/core/src/career.ts";
 import {
   activeProject,
   newStudio,
@@ -31,6 +32,7 @@ import {
   MAX_TIMELINE_MS,
   buildDialogueRequest,
   chatBeat,
+  dialogueBeats,
   dialogueCast,
   dialogueChatTargets,
   fallbackDialogue,
@@ -1262,4 +1264,262 @@ test("fallbackDialogue is deterministic, valid for every kind and keeps state un
   const soloLines = assertFallback(soloChat);
   assert.equal(soloLines.length, 1);
   assert.equal(soloLines[0].speaker, "dev");
+});
+
+// ---- Task 3: pure transition beat detector ----
+
+function catalogShipped(): StudioState {
+  let state = newStudio(42);
+  for (const offer of catalog) state = shipOffer(state, offer);
+  return state;
+}
+
+function specialistReviewTransition(): {
+  before: StudioState;
+  after: StudioState;
+  projectId: string;
+} {
+  let state = catalogShipped();
+  state = beatStep(state, { type: "acquire", building: "social" });
+  state = beatStep(state, { type: "recruit", specialist: "dev", level: 1 });
+  const offer = marketOffers(state, catalog).find((entry) =>
+    entry.briefId.startsWith("city.social-"),
+  )!;
+  assert.ok(offer);
+  state = beatStep(state, {
+    type: "accept_contract",
+    briefId: offer.briefId,
+    specialist: "dev",
+    allocation: "balanced",
+  });
+  const project = state.projects.find((entry) => entry.specialist === "dev")!;
+  assert.equal(project.status, "developing");
+  let before = state;
+  let guard = 0;
+  while (project.status === "developing" && guard++ < 40) {
+    const after = beatStep(before, { type: "advance_day" });
+    const updated = after.projects.find((entry) => entry.id === project.id)!;
+    if (updated.status === "review") {
+      return { before, after, projectId: project.id };
+    }
+    before = after;
+  }
+  throw Error("specialist project never reached review");
+}
+
+test("dialogueBeats reports requirements on client contracts but not original arcade games", () => {
+  const fresh = newStudio(42);
+  const accepted = acceptedCafe();
+  const projectId = activeProject(accepted)!.id;
+  const beforeSnapshot = studioSnapshot(fresh);
+  const beats = dialogueBeats(fresh, accepted);
+  assert.deepEqual(beats, [
+    {
+      key: "requirements:" + projectId,
+      kind: "beat",
+      trigger: "requirements",
+      projectId,
+    },
+  ]);
+  assert.equal(studioSnapshot(fresh), beforeSnapshot);
+  assert.deepEqual(dialogueBeats(fresh, accepted), beats);
+  assert.ok(Object.isFrozen(beats));
+  assert.ok(Object.isFrozen(beats[0]));
+
+  let market = catalogShipped();
+  const arcade = arcadeOffer(market, catalog, "puzzle");
+  const acceptedOriginal = beatStep(market, {
+    type: "accept_contract",
+    briefId: arcade.briefId,
+    originalTitle: "Logic Pond",
+  });
+  assert.deepEqual(dialogueBeats(market, acceptedOriginal), []);
+});
+
+test("dialogueBeats reports a founder review once and stays silent for specialist-owned reviews until handoff", () => {
+  let state = acceptedCafe();
+  let project = activeProject(state)!;
+  let before = state;
+  let guard = 0;
+  let reachedReview = false;
+  while (project.status === "developing" && guard++ < 60) {
+    const after = beatStep(before, { type: "advance_day" });
+    const updated = activeProject(after)!;
+    if (updated.status === "review") {
+      const reviewBeat = {
+        key: "review:" + project.id,
+        kind: "beat" as const,
+        trigger: "review" as const,
+        projectId: project.id,
+      };
+      assert.deepEqual(dialogueBeats(before, after), [reviewBeat]);
+      // Already founder-reviewable before the transition: no second beat.
+      assert.deepEqual(dialogueBeats(after, after), []);
+      assert.deepEqual(dialogueBeats(after, beatStep(after, { type: "advance_day" })), []);
+      reachedReview = true;
+      break;
+    }
+    before = after;
+  }
+  assert.ok(reachedReview, "project never reached review");
+
+  const delegation = specialistReviewTransition();
+  assert.deepEqual(dialogueBeats(delegation.before, delegation.after), []);
+  const handoff = beatStep(delegation.after, {
+    type: "take_review",
+    projectId: delegation.projectId,
+  });
+  assert.deepEqual(dialogueBeats(delegation.after, handoff), [
+    {
+      key: "review:" + delegation.projectId,
+      kind: "beat",
+      trigger: "review",
+      projectId: delegation.projectId,
+    },
+  ]);
+});
+
+test("dialogueBeats emits delivery then release for client work and only release for original arcade launches", () => {
+  let state = acceptedCafe();
+  const projectId = activeProject(state)!.id;
+  let guard = 0;
+  while (activeProject(state)!.status === "developing" && guard++ < 60)
+    state = beatStep(state, { type: "advance_day" });
+  assert.equal(activeProject(state)!.status, "review");
+  state = beatStep(state, attachFor(cafeOffer, projectId));
+  state = beatStep(state, { type: "approve_review", projectId });
+  const before = state;
+  const after = beatStep(state, {
+    type: "deliver",
+    projectId,
+    versionId: activeProject(state)!.approvedVersionId!,
+  });
+  const beforeSnapshot = studioSnapshot(before);
+  const afterSnapshot = studioSnapshot(after);
+  const beats = dialogueBeats(before, after);
+  assert.deepEqual(beats, [
+    {
+      key: "delivery:" + projectId,
+      kind: "beat",
+      trigger: "delivery",
+      projectId,
+    },
+    {
+      key: "release:" + projectId,
+      kind: "social",
+      trigger: "release",
+      projectId,
+    },
+  ]);
+  assert.equal(studioSnapshot(before), beforeSnapshot);
+  assert.equal(studioSnapshot(after), afterSnapshot);
+  assert.deepEqual(dialogueBeats(before, after), beats);
+  // Same transition repeated or a legacy state already mid-status: no beats.
+  assert.deepEqual(dialogueBeats(after, after), []);
+  assert.deepEqual(dialogueBeats(after, beatStep(after, { type: "advance_day" })), []);
+
+  let market = catalogShipped();
+  const arcade = arcadeOffer(market, catalog, "puzzle");
+  market = beatStep(market, {
+    type: "accept_contract",
+    briefId: arcade.briefId,
+    originalTitle: "Logic Pond",
+  });
+  const originalId = activeProject(market)!.id;
+  market = beatStep(market, { type: "advance_day" });
+  guard = 0;
+  while (activeProject(market)!.status === "developing" && guard++ < 60)
+    market = beatStep(market, { type: "advance_day" });
+  const originalProject = activeProject(market)!;
+  const originalOffer = arcadeOffer(market, catalog, "puzzle");
+  const files = starterForOffer({
+    ...originalOffer,
+    requiredFeatures: originalProject.requiredFeatures,
+    optionalFeatures: [],
+  });
+  const checks = checkStarterFiles(files, originalProject.requiredTestIds);
+  const versionId = "ver_original_" + market.nextId;
+  market = beatStep(market, {
+    type: "attach_artifact",
+    artifactId: "art_original_" + market.nextId,
+    versionId,
+    projectId: originalId,
+    digest: "b".repeat(64),
+    checks,
+  });
+  market = beatStep(market, { type: "approve_review", projectId: originalId });
+  const originalBefore = market;
+  const originalAfter = beatStep(market, {
+    type: "deliver",
+    projectId: originalId,
+    versionId,
+  });
+  assert.deepEqual(dialogueBeats(originalBefore, originalAfter), [
+    {
+      key: "release:" + originalId,
+      kind: "social",
+      trigger: "release",
+      projectId: originalId,
+    },
+  ]);
+});
+
+test("dialogueBeats orders multiple reviews and deliveries deterministically without mutating state", () => {
+  const template = deliveredCafe().projects[0];
+  const first = {
+    ...template,
+    id: "prj_first",
+    contractId: "ctr_first",
+    status: "developing" as const,
+  };
+  const second = {
+    ...template,
+    id: "prj_second",
+    contractId: "ctr_second",
+    status: "developing" as const,
+  };
+  const base = { ...newStudio(42) };
+  const reviewBefore = { ...base, projects: [first, second] };
+  const reviewAfter = {
+    ...base,
+    projects: [
+      { ...first, status: "review" as const },
+      { ...second, status: "review" as const },
+    ],
+  };
+  assert.deepEqual(
+    dialogueBeats(reviewBefore, reviewAfter).map((beat) => beat.key),
+    ["review:prj_first", "review:prj_second"],
+  );
+
+  const acceptedBefore = {
+    ...base,
+    projects: [
+      { ...template, id: "prj_a", contractId: "ctr_a", status: "accepted" as const },
+      { ...template, id: "prj_b", contractId: "ctr_b", status: "accepted" as const },
+    ],
+  };
+  const deliveredAfter = {
+    ...base,
+    projects: [
+      { ...template, id: "prj_a", contractId: "ctr_a", status: "delivered" as const },
+      { ...template, id: "prj_b", contractId: "ctr_b", status: "delivered" as const },
+    ],
+  };
+  const beforeCopy = structuredClone(acceptedBefore);
+  const afterCopy = structuredClone(deliveredAfter);
+  const beats = dialogueBeats(acceptedBefore, deliveredAfter);
+  assert.deepEqual(
+    beats.map((beat) => `${beat.kind}:${beat.trigger}:${beat.projectId}`),
+    [
+      "beat:delivery:prj_a",
+      "beat:delivery:prj_b",
+      "social:release:prj_a",
+      "social:release:prj_b",
+    ],
+  );
+  assert.deepEqual(dialogueBeats(acceptedBefore, deliveredAfter), beats);
+  assert.deepEqual(acceptedBefore, beforeCopy);
+  assert.deepEqual(deliveredAfter, afterCopy);
+  assert.deepEqual(dialogueBeats(deliveredAfter, deliveredAfter), []);
 });
