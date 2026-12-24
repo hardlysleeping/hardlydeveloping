@@ -45,6 +45,10 @@
     leave,
     reduced,
     openArcade,
+    wailerOpen,
+    unread,
+    openWailer,
+    closeWailer,
   }: {
     studio: StudioState;
     catalog: StudioOffer[];
@@ -56,6 +60,10 @@
     leave: (id?: string) => void;
     reduced: boolean;
     openArcade: () => void;
+    wailerOpen: boolean;
+    unread: boolean;
+    openWailer: () => void;
+    closeWailer: () => void;
   } = $props();
   let weekStart = $state<number | null>(null);
   async function advanceWeek() {
@@ -304,6 +312,20 @@
         {reaction.name}: {reaction.line}
       </span>
     {/if}
+    <button
+      class="wailer-city-toggle"
+      type="button"
+      data-testid="wailer-toggle-city"
+      aria-pressed={wailerOpen}
+      aria-expanded={wailerOpen}
+      aria-label={wailerOpen ? "Close Wailer feed" : "Open Wailer feed"}
+      onclick={() => (wailerOpen ? closeWailer() : openWailer())}
+    >
+      Wailer
+      {#if unread && !wailerOpen}
+        <span class="unread-dot" aria-hidden="true"></span>
+      {/if}
+    </button>
   </header>
   {#if !selected}
     <footer>
@@ -576,6 +598,34 @@
   header .reaction {
     font-weight: 700;
     background: #3b2a45e6;
+  }
+  header .wailer-city-toggle {
+    pointer-events: auto;
+    position: relative;
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: fit-content;
+    min-height: 30px;
+    padding: 5px 10px;
+    border: 2px solid var(--ink);
+    border-radius: 8px;
+    background: var(--paper);
+    color: var(--ink);
+    font: 850 13px/1.1 system-ui;
+    box-shadow: 0 2px var(--ink);
+    cursor: pointer;
+  }
+  header .wailer-city-toggle:hover {
+    color: var(--accent);
+  }
+  header .wailer-city-toggle .unread-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #e0483e;
+    box-shadow: 0 0 0 2px var(--paper);
   }
   aside {
     position: absolute;

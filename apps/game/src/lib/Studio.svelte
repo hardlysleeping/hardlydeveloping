@@ -22,6 +22,7 @@
   } from "../../../../packages/core/src/arcade.ts";
   import City from "./City.svelte";
   import DialogueDock from "./DialogueDock.svelte";
+  import Wailer from "./Wailer.svelte";
   import {
     DialogueController,
     type DialogueSnapshot,
@@ -136,6 +137,29 @@
   let saveId = $state("save_main");
   let studio = $state<StudioState | null>(null);
   let cityOpen = $state(false);
+  let wailerOpen = $state(false);
+  let wailerReturnFocus = $state<"topbar" | "city">("topbar");
+  function openWailer(source: "topbar" | "city" = "topbar") {
+    wailerReturnFocus = source;
+    wailerOpen = true;
+    dialogue.setWailerOpen(true);
+  }
+  function closeWailer() {
+    if (!wailerOpen) return;
+    wailerOpen = false;
+    dialogue.setWailerOpen(false);
+    const source = wailerReturnFocus;
+    void tick().then(() => {
+      const city = document.querySelector<HTMLElement>(
+        '[data-testid="wailer-toggle-city"]',
+      );
+      const topbar = document.querySelector<HTMLElement>(
+        '[data-testid="wailer-toggle"]',
+      );
+      const target = source === "city" ? (city ?? topbar) : (topbar ?? city);
+      target?.focus();
+    });
+  }
   let arcade = $state<"launch" | "browse" | null>(null);
   async function loadRelease(id: string) {
     const saved = await portfolio?.getVersion(id);
@@ -948,6 +972,11 @@
   }
 
   function handleWindowKeydown(event: KeyboardEvent) {
+    if (event.key === "Escape" && wailerOpen) {
+      event.preventDefault();
+      closeWailer();
+      return;
+    }
     if (
       labOpen ||
       arcade ||
@@ -1276,6 +1305,29 @@
           </span>{/if}
       </div>
       <div class="top-actions">
+        {#if !cityOpen}
+          <button
+            class="wailer-toggle"
+            type="button"
+            data-testid="wailer-toggle"
+            aria-pressed={wailerOpen}
+            aria-expanded={wailerOpen}
+            aria-label={dialogueSnapshot.unread
+              ? "Wailer feed, unread posts"
+              : "Wailer feed"}
+            onclick={() =>
+              wailerOpen ? closeWailer() : openWailer("topbar")}
+          >
+            Wailer
+            {#if dialogueSnapshot.unread && !wailerOpen}
+              <span
+                class="unread-dot"
+                data-testid="wailer-unread"
+                aria-hidden="true"
+              ></span>
+            {/if}
+          </button>
+        {/if}
         {#if !cityOpen && studio}
           <button
             class="journal-button"
@@ -1381,6 +1433,10 @@
           {provider}
           {busy}
           unlocked={run.complete}
+          wailerOpen={wailerOpen}
+          unread={dialogueSnapshot.unread}
+          openWailer={() => openWailer("city")}
+          closeWailer={closeWailer}
           act={runAction}
           leave={(id) => {
             cityOpen = false;
@@ -3447,6 +3503,14 @@
     </div>
   {/if}
 
+  <Wailer
+    open={wailerOpen}
+    posts={dialogueSnapshot.posts}
+    currentDay={studio?.day ?? 1}
+    fans={receptionStats?.fans ?? 0}
+    onclose={closeWailer}
+  />
+
   {#if drawerOpen && studio}
     <!-- prettier-ignore -->
     <ManagementDrawer
@@ -5123,6 +5187,19 @@
   }
   .top-actions .journal-button {
     background: var(--gold);
+  }
+  .top-actions .wailer-toggle {
+    position: relative;
+  }
+  .unread-dot {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #e0483e;
+    box-shadow: 0 0 0 2px var(--paper);
   }
   :is(.playing, .mapview) .hud {
     position: absolute;
