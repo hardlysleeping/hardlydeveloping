@@ -118,9 +118,9 @@
                 ? "Juniper Arcade"
                 : id === "wailer"
                   ? "Wailer"
-                : id === "north"
-                  ? "Lot 01"
-                  : "Lot 02"),
+                  : id === "north"
+                    ? "Lot 01"
+                    : "Lot 02"),
         plan: custom,
         activity: job
           ? job.status === "developing"

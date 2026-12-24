@@ -12,7 +12,10 @@ import {
   type StudioOffer,
   type StudioState,
 } from "../packages/core/src/studio.ts";
-import { FICTIONAL_CRITICS, receptions } from "../packages/core/src/reception.ts";
+import {
+  FICTIONAL_CRITICS,
+  receptions,
+} from "../packages/core/src/reception.ts";
 import {
   artifactInput,
   artifactVersionInput,
@@ -186,7 +189,10 @@ test("parseDialogueRequest rejects unknown or missing keys", () => {
   assert.throws(() =>
     parseDialogueRequest({
       ...beatRequest(),
-      facts: { ...beatRequest().facts, project: { ...projectFacts, secret: 1 } },
+      facts: {
+        ...beatRequest().facts,
+        project: { ...projectFacts, secret: 1 },
+      },
     }),
   );
 });
@@ -222,7 +228,10 @@ test("parseDialogueRequest enforces job ids, cast and handles", () => {
   assert.throws(() =>
     parseDialogueRequest({
       ...beatRequest(),
-      cast: [{ ...founder, id: "stf_founder" }, { ...dev, id: "stf_founder" }],
+      cast: [
+        { ...founder, id: "stf_founder" },
+        { ...dev, id: "stf_founder" },
+      ],
     }),
   );
   assert.throws(() =>
@@ -408,7 +417,9 @@ test("parseDialogueResponse rejects malformed envelopes, speakers, channels and 
     afterMs: 0,
     channel: "world",
   };
-  assert.throws(() => parseDialogueResponse({ lines: [], extra: 1 }, staff, "beat"));
+  assert.throws(() =>
+    parseDialogueResponse({ lines: [], extra: 1 }, staff, "beat"),
+  );
   assert.throws(() => parseDialogueResponse({ lines: [] }, staff, "beat"));
   assert.throws(() =>
     parseDialogueResponse(
@@ -446,18 +457,10 @@ test("parseDialogueResponse rejects malformed envelopes, speakers, channels and 
     ),
   );
   assert.throws(() =>
-    parseDialogueResponse(
-      { lines: [{ ...line, text: "   " }] },
-      staff,
-      "beat",
-    ),
+    parseDialogueResponse({ lines: [{ ...line, text: "   " }] }, staff, "beat"),
   );
   assert.throws(() =>
-    parseDialogueResponse(
-      { lines: [{ ...line, extra: true }] },
-      staff,
-      "beat",
-    ),
+    parseDialogueResponse({ lines: [{ ...line, extra: true }] }, staff, "beat"),
   );
   assert.throws(() =>
     parseDialogueResponse(
@@ -491,7 +494,11 @@ test("parseDialogueResponse validates timing and social rules", () => {
     parseDialogueResponse({ lines: [dev(10)] }, staff, "beat"),
   );
   assert.throws(() =>
-    parseDialogueResponse({ lines: [dev(0), dev(MAX_AFTER_MS + 1)] }, staff, "beat"),
+    parseDialogueResponse(
+      { lines: [dev(0), dev(MAX_AFTER_MS + 1)] },
+      staff,
+      "beat",
+    ),
   );
   assert.throws(() =>
     parseDialogueResponse(
@@ -518,7 +525,13 @@ test("parseDialogueResponse validates timing and social rules", () => {
   );
   assert.ok(
     parseDialogueResponse(
-      { lines: [post("mara_quill"), post("ivo_glass", 200), post("june_harbor", 200)] },
+      {
+        lines: [
+          post("mara_quill"),
+          post("ivo_glass", 200),
+          post("june_harbor", 200),
+        ],
+      },
       town,
       "social",
     ).length === 3,
@@ -538,7 +551,12 @@ test("parseDialogueResponse validates timing and social rules", () => {
     parseDialogueResponse(
       {
         lines: [
-          { speaker: "mara_quill", text: "World post", afterMs: 0, channel: "world" },
+          {
+            speaker: "mara_quill",
+            text: "World post",
+            afterMs: 0,
+            channel: "world",
+          },
           post("ivo_glass", 100),
         ],
       },
@@ -550,7 +568,9 @@ test("parseDialogueResponse validates timing and social rules", () => {
 
 test("parseDialogueResponse requires the chat target to reply", () => {
   const bystanderOnly = {
-    lines: [{ speaker: "qa", text: "Only bystander", afterMs: 0, channel: "world" }],
+    lines: [
+      { speaker: "qa", text: "Only bystander", afterMs: 0, channel: "world" },
+    ],
   };
   assert.throws(() =>
     parseDialogueResponse(bystanderOnly, [dev, qa], "chat", "dev"),
@@ -585,7 +605,10 @@ test("parseChatInput trims and enforces one-line bounded input", () => {
   assert.equal(parseChatInput("  hello  "), "hello");
   assert.equal(parseChatInput("   "), null);
   assert.equal(parseChatInput(42), null);
-  assert.equal(parseChatInput("x".repeat(MAX_PLAYER_LINE)), "x".repeat(MAX_PLAYER_LINE));
+  assert.equal(
+    parseChatInput("x".repeat(MAX_PLAYER_LINE)),
+    "x".repeat(MAX_PLAYER_LINE),
+  );
   assert.equal(parseChatInput("x".repeat(MAX_PLAYER_LINE + 1)), null);
   assert.equal(parseChatInput("a\nb"), null);
   assert.equal(parseChatInput("a\tb"), null);
@@ -765,7 +788,9 @@ test("buildDialogueRequest builds the requirements cast and real project facts",
   );
   for (const member of request.cast) {
     assert.match(member.handle, /^[a-z0-9_]{2,18}$/);
-    assert.ok(member.persona.length > 0 && member.persona.length <= MAX_PERSONA);
+    assert.ok(
+      member.persona.length > 0 && member.persona.length <= MAX_PERSONA,
+    );
     assert.deepEqual(member.channels, ["bubble", "world"]);
   }
   assert.equal(request.cast[0].name, "Avery Chen");
@@ -789,11 +814,13 @@ test("buildDialogueRequest builds the requirements cast and real project facts",
     "kind",
     "trigger",
   ]);
-  assert.ok(request.cast.every(
-    (member) =>
-      Object.keys(member).sort().join(",") ===
-      "channels,handle,id,name,persona,role",
-  ));
+  assert.ok(
+    request.cast.every(
+      (member) =>
+        Object.keys(member).sort().join(",") ===
+        "channels,handle,id,name,persona,role",
+    ),
+  );
   assert.ok(!JSON.stringify(request).includes("specialist"));
   assert.ok(!JSON.stringify(request).includes("clientPriority"));
   assert.ok(!JSON.stringify(request).includes("apiKey"));
@@ -858,7 +885,9 @@ test("original Arcade releases use the six town voices and neutral original fact
   for (const member of request.cast) {
     assert.deepEqual(member.channels, ["wailer"]);
     assert.match(member.handle, /^[a-z0-9_]{2,18}$/);
-    assert.ok(member.persona.length > 0 && member.persona.length <= MAX_PERSONA);
+    assert.ok(
+      member.persona.length > 0 && member.persona.length <= MAX_PERSONA,
+    );
   }
   assert.deepEqual(
     request.cast.slice(0, 4).map((member) => member.name),
@@ -890,7 +919,9 @@ test("non-original delivered releases carry project and reception facts", () => 
     { id: jobId(3) },
   );
   assert.equal(request.cast.length, 6);
-  assert.ok(request.cast.every((member) => member.channels.join() === "wailer"));
+  assert.ok(
+    request.cast.every((member) => member.channels.join() === "wailer"),
+  );
   const facts = request.facts;
   assert.equal(facts.original, undefined);
   assert.equal(facts.title, undefined);
@@ -943,7 +974,9 @@ test("dialogueChatTargets lists roster staff and the client of the active or las
 test("chat beats bind a target, validate the player line and pick a deterministic bystander", () => {
   let state = deliveredCafe();
   state = beatStep(state, { type: "recruit", specialist: "dev", level: 1 });
-  const target = dialogueChatTargets(state).find((entry) => entry.id === "stf_founder")!;
+  const target = dialogueChatTargets(state).find(
+    (entry) => entry.id === "stf_founder",
+  )!;
   const beat = chatBeat(jobId(4), target, "  How is the build?  ");
   assert.deepEqual(beat, {
     key: "chat:" + jobId(4),
@@ -988,7 +1021,9 @@ test("chat beats bind a target, validate the player line and pick a deterministi
     dialogueCast(state, "chat", clientProject, "client").map((m) => m.id),
     ["client", "stf_founder"],
   );
-  const devTarget = dialogueChatTargets(state).find((entry) => entry.id === "dev")!;
+  const devTarget = dialogueChatTargets(state).find(
+    (entry) => entry.id === "dev",
+  )!;
   assert.deepEqual(
     dialogueCast(state, "chat", clientProject, "dev").map((m) => m.id),
     ["dev"],
@@ -1039,14 +1074,11 @@ test("buildDialogueRequest filters recent lines and stays under the hard byte ca
     { length: 12 },
     (_, index) => `Constraint ${index} ` + "c".repeat(250),
   );
-  longProject.requiredFeatures = Array.from(
-    { length: 12 },
-    (_, index) => ({
-      ...longProject.requiredFeatures[0],
-      id: "feature_" + index,
-      title: `Feature ${index} ` + "f".repeat(250),
-    }),
-  );
+  longProject.requiredFeatures = Array.from({ length: 12 }, (_, index) => ({
+    ...longProject.requiredFeatures[0],
+    id: "feature_" + index,
+    title: `Feature ${index} ` + "f".repeat(250),
+  }));
   const longRecent = Array.from({ length: 4 }, (_, index) => ({
     speaker: index % 2 ? "client" : "stf_founder",
     text: "recent ".repeat(30).trim().slice(0, MAX_TEXT),
@@ -1089,7 +1121,12 @@ function assertFallback(request: DialogueRequest) {
   const lines = fallbackDialogue(request);
   assert.deepEqual(fallbackDialogue(request), lines);
   assert.deepEqual(
-    parseDialogueResponse({ lines }, request.cast, request.kind, request.targetId),
+    parseDialogueResponse(
+      { lines },
+      request.cast,
+      request.kind,
+      request.targetId,
+    ),
     lines,
   );
   assert.ok(Object.isFrozen(lines));
@@ -1239,17 +1276,21 @@ test("fallbackDialogue is deterministic, valid for every kind and keeps state un
   assert.ok(originalSocial.some((line) => line.text.includes("Logic Pond")));
 
   let chatState = deliveredCafe();
-  chatState = beatStep(chatState, { type: "recruit", specialist: "dev", level: 1 });
+  chatState = beatStep(chatState, {
+    type: "recruit",
+    specialist: "dev",
+    level: 1,
+  });
   const targets = dialogueChatTargets(chatState);
   const chatRequest = buildDialogueRequest(
     chatState,
     chatBeat(jobId(17), targets[0], "How is the build?"),
     { id: jobId(17) },
   );
-  assert.deepEqual(chatRequest.cast.map((member) => member.id), [
-    "stf_founder",
-    "dev",
-  ]);
+  assert.deepEqual(
+    chatRequest.cast.map((member) => member.id),
+    ["stf_founder", "dev"],
+  );
   const chatLines = assertFallback(chatRequest);
   assert.equal(chatLines[0].speaker, "stf_founder");
   assert.equal(chatLines[0].channel, "bubble");
@@ -1258,7 +1299,11 @@ test("fallbackDialogue is deterministic, valid for every kind and keeps state un
 
   const soloChat = buildDialogueRequest(
     chatState,
-    chatBeat(jobId(18), targets.find((target) => target.id === "dev")!, "Still there?"),
+    chatBeat(
+      jobId(18),
+      targets.find((target) => target.id === "dev")!,
+      "Still there?",
+    ),
     { id: jobId(18) },
   );
   const soloLines = assertFallback(soloChat);
@@ -1355,7 +1400,10 @@ test("dialogueBeats reports a founder review once and stays silent for specialis
       assert.deepEqual(dialogueBeats(before, after), [reviewBeat]);
       // Already founder-reviewable before the transition: no second beat.
       assert.deepEqual(dialogueBeats(after, after), []);
-      assert.deepEqual(dialogueBeats(after, beatStep(after, { type: "advance_day" })), []);
+      assert.deepEqual(
+        dialogueBeats(after, beatStep(after, { type: "advance_day" })),
+        [],
+      );
       reachedReview = true;
       break;
     }
@@ -1416,7 +1464,10 @@ test("dialogueBeats emits delivery then release for client work and only release
   assert.deepEqual(dialogueBeats(before, after), beats);
   // Same transition repeated or a legacy state already mid-status: no beats.
   assert.deepEqual(dialogueBeats(after, after), []);
-  assert.deepEqual(dialogueBeats(after, beatStep(after, { type: "advance_day" })), []);
+  assert.deepEqual(
+    dialogueBeats(after, beatStep(after, { type: "advance_day" })),
+    [],
+  );
 
   let market = catalogShipped();
   const arcade = arcadeOffer(market, catalog, "puzzle");
@@ -1495,15 +1546,35 @@ test("dialogueBeats orders multiple reviews and deliveries deterministically wit
   const acceptedBefore = {
     ...base,
     projects: [
-      { ...template, id: "prj_a", contractId: "ctr_a", status: "accepted" as const },
-      { ...template, id: "prj_b", contractId: "ctr_b", status: "accepted" as const },
+      {
+        ...template,
+        id: "prj_a",
+        contractId: "ctr_a",
+        status: "accepted" as const,
+      },
+      {
+        ...template,
+        id: "prj_b",
+        contractId: "ctr_b",
+        status: "accepted" as const,
+      },
     ],
   };
   const deliveredAfter = {
     ...base,
     projects: [
-      { ...template, id: "prj_a", contractId: "ctr_a", status: "delivered" as const },
-      { ...template, id: "prj_b", contractId: "ctr_b", status: "delivered" as const },
+      {
+        ...template,
+        id: "prj_a",
+        contractId: "ctr_a",
+        status: "delivered" as const,
+      },
+      {
+        ...template,
+        id: "prj_b",
+        contractId: "ctr_b",
+        status: "delivered" as const,
+      },
     ],
   };
   const beforeCopy = structuredClone(acceptedBefore);

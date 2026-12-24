@@ -23,10 +23,7 @@
   import City from "./City.svelte";
   import DialogueDock from "./DialogueDock.svelte";
   import Wailer from "./Wailer.svelte";
-  import {
-    DialogueController,
-    type DialogueSnapshot,
-  } from "./dialogue.ts";
+  import { DialogueController, type DialogueSnapshot } from "./dialogue.ts";
   import { dialogueChatTargets } from "../../../../packages/core/src/dialogue.ts";
   import { STARTER_STAFF } from "../renderers/scene.ts";
   import {
@@ -1315,8 +1312,7 @@
             aria-label={dialogueSnapshot.unread
               ? "Wailer feed, unread posts"
               : "Wailer feed"}
-            onclick={() =>
-              wailerOpen ? closeWailer() : openWailer("topbar")}
+            onclick={() => (wailerOpen ? closeWailer() : openWailer("topbar"))}
           >
             Wailer
             {#if dialogueSnapshot.unread && !wailerOpen}
@@ -1433,10 +1429,10 @@
           {provider}
           {busy}
           unlocked={run.complete}
-          wailerOpen={wailerOpen}
+          {wailerOpen}
           unread={dialogueSnapshot.unread}
           openWailer={() => openWailer("city")}
-          closeWailer={closeWailer}
+          {closeWailer}
           act={runAction}
           leave={(id) => {
             cityOpen = false;

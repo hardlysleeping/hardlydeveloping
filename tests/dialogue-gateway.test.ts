@@ -81,7 +81,9 @@ function linesFor(request: DialogueRequest): DialogueLine[] {
   }
   const first = request.cast[0];
   if (request.kind === "chat") {
-    const target = request.cast.find((member) => member.id === request.targetId)!;
+    const target = request.cast.find(
+      (member) => member.id === request.targetId,
+    )!;
     const pick = (member: typeof target, preferred: DialogueChannel) =>
       member.channels.includes(preferred) ? preferred : member.channels[0];
     const lines: DialogueLine[] = [
@@ -442,7 +444,11 @@ test("dialogue request cap admits 120 ids across cooldown spacing and rejects th
   t.after(() => ctx.close());
   for (let n = 1; n <= 20; n++) {
     if (n > 1) ctx.advance(3001);
-    const res = await call(ctx.origin, "/api/design", designBody(jobId(100 + n)));
+    const res = await call(
+      ctx.origin,
+      "/api/design",
+      designBody(jobId(100 + n)),
+    );
     assert.equal(res.status, 200);
   }
   for (let n = 1; n <= 120; n++) {
@@ -530,7 +536,9 @@ test("active dialogue and dialogue cooldown do not block design requests", async
   assert.equal((await heldDialogue).status, 200);
 
   // Fresh design cooldown state on a second server for the cooldown-only case.
-  const coolFake = dialogueFake({ onDesign: async (body) => designUpstream(body) });
+  const coolFake = dialogueFake({
+    onDesign: async (body) => designUpstream(body),
+  });
   const cool = await makeServer(coolFake.send);
   t.after(() => cool.close());
   assert.equal(
@@ -538,7 +546,11 @@ test("active dialogue and dialogue cooldown do not block design requests", async
     200,
   );
   cool.advance(3001);
-  const dialogue = await call(cool.origin, "/api/dialogue", beatBody(jobId(11)));
+  const dialogue = await call(
+    cool.origin,
+    "/api/dialogue",
+    beatBody(jobId(11)),
+  );
   assert.equal(dialogue.status, 200);
   const designWhileCooling = await call(
     cool.origin,
@@ -579,9 +591,7 @@ test("dialogue route returns 502 without partial lines or upstream debug text", 
   const responses: Array<(request: DialogueRequest) => Response> = [
     () =>
       Response.json({
-        choices: [
-          { finish_reason: "stop", message: { content: "not-json" } },
-        ],
+        choices: [{ finish_reason: "stop", message: { content: "not-json" } }],
       }),
     () =>
       Response.json({

@@ -146,7 +146,11 @@ function sanitizeLine(value: unknown): DialogueStoredLine | null {
   });
 }
 
-function sanitizeLines(value: unknown, cap: number, keep: "newest" | "oldest"): DialogueStoredLine[] {
+function sanitizeLines(
+  value: unknown,
+  cap: number,
+  keep: "newest" | "oldest",
+): DialogueStoredLine[] {
   if (!Array.isArray(value)) return [];
   const lines: DialogueStoredLine[] = [];
   for (const item of value) {
@@ -154,7 +158,9 @@ function sanitizeLines(value: unknown, cap: number, keep: "newest" | "oldest"): 
     if (line) lines.push(line);
   }
   if (lines.length <= cap) return lines;
-  return keep === "newest" ? lines.slice(lines.length - cap) : lines.slice(0, cap);
+  return keep === "newest"
+    ? lines.slice(lines.length - cap)
+    : lines.slice(0, cap);
 }
 
 function defaultStorage(): DialogueStorage | null {
@@ -225,7 +231,13 @@ export class DialogueController {
   private readonly bubbleMs: number;
   private readonly listeners = new Set<(snapshot: DialogueSnapshot) => void>();
 
-  private snapshotValue: DialogueSnapshot = snapshotOf([], [], [], false, false);
+  private snapshotValue: DialogueSnapshot = snapshotOf(
+    [],
+    [],
+    [],
+    false,
+    false,
+  );
   private saveId: string | null = null;
   private session = "";
   private currentState: StudioState | null = null;
@@ -378,10 +390,13 @@ export class DialogueController {
   }
 
   private scheduleTimeout(fn: () => void, ms: number): unknown {
-    const id = this.timers.setTimeout(() => {
-      this.timeoutIds.delete(id);
-      fn();
-    }, Math.max(0, ms));
+    const id = this.timers.setTimeout(
+      () => {
+        this.timeoutIds.delete(id);
+        fn();
+      },
+      Math.max(0, ms),
+    );
     this.timeoutIds.add(id);
     return id;
   }
@@ -602,16 +617,22 @@ export class DialogueController {
       offsets = timelineSchedule(lines);
     } catch {
       this.failWithoutLines(
-        { key: request.id, kind: request.kind, trigger: request.trigger, projectId: null },
+        {
+          key: request.id,
+          kind: request.kind,
+          trigger: request.trigger,
+          projectId: null,
+        },
         run,
       );
       return;
     }
     lines.forEach((line, index) => {
       const at = offsets[index] ?? 0;
+      const storedId = index === 0 ? request.id : `${request.id}:${index}`;
       this.scheduleTimeout(() => {
         if (run !== this.generation) return;
-        this.emitLine(request, line, source, run);
+        this.emitLine(request, line, source, run, storedId);
         const last = index === lines.length - 1;
         if (last) {
           this.inFlight = null;
@@ -631,10 +652,11 @@ export class DialogueController {
     line: DialogueLine,
     source: DialogueSource,
     run: number,
+    storedId: string,
   ): void {
     const member = request.cast.find((entry) => entry.id === line.speaker);
     const stored: DialogueStoredLine = Object.freeze({
-      id: request.id,
+      id: storedId,
       speaker: line.speaker,
       text: line.text,
       afterMs: line.afterMs,

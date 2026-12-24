@@ -109,13 +109,13 @@ type FetchCall = {
 };
 
 function fakeFetch(
-  handler: (request: DialogueRequest, call: FetchCall) => Response | Promise<Response>,
+  handler: (
+    request: DialogueRequest,
+    call: FetchCall,
+  ) => Response | Promise<Response>,
 ) {
   const calls: FetchCall[] = [];
-  const fetchImpl = ((
-    input: string | URL | Request,
-    init?: RequestInit,
-  ) => {
+  const fetchImpl = ((input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as DialogueRequest;
     const call: FetchCall = {
       url: String(input),
@@ -264,7 +264,10 @@ function ambientLines(
   return lines;
 }
 
-function chatLines(request: DialogueRequest, replyAfterMs = 300): DialogueLine[] {
+function chatLines(
+  request: DialogueRequest,
+  replyAfterMs = 300,
+): DialogueLine[] {
   const target = request.cast.find((member) => member.id === request.targetId)!;
   return [
     {
@@ -571,10 +574,7 @@ test("ambient beat queue keeps the newest three and drops the oldest as seen", a
   for (const expected of ["Project p3", "Project p4"]) {
     await flush();
     timers.advance(100);
-    assert.equal(
-      fake.calls.at(-1)!.body.facts.project?.title,
-      expected,
-    );
+    assert.equal(fake.calls.at(-1)!.body.facts.project?.title, expected);
   }
   await flush();
   timers.advance(100);
@@ -585,9 +585,9 @@ test("ambient beat queue keeps the newest three and drops the oldest as seen", a
   assert.equal(fake.calls.length, 4);
   assert.equal(controller.snapshot.world.length, 8);
 
-  const stored = JSON.parse(
-    storage.getItem(dialogueStorageKey("save_q"))!,
-  ) as { seen: string[] };
+  const stored = JSON.parse(storage.getItem(dialogueStorageKey("save_q"))!) as {
+    seen: string[];
+  };
   for (const key of [
     "requirements:p0",
     "requirements:p1",
@@ -680,7 +680,9 @@ test("chat waits for in-flight playback, jumps ahead of ambient queue, resists c
   assert.equal(controller.snapshot.world.length, 4);
   assert.equal(controller.snapshot.world[3].text, "Chat follow-up");
   assert.ok(
-    controller.snapshot.world.slice(2).every((line) => line.source === "provider"),
+    controller.snapshot.world
+      .slice(2)
+      .every((line) => line.source === "provider"),
   );
   assert.equal(fake.calls.length, 3);
   assert.equal(fake.calls[2].body.facts.project?.title, "Project p2");
@@ -695,9 +697,7 @@ test("chat waits for in-flight playback, jumps ahead of ambient queue, resists c
   assert.equal(fake.calls.length, 5);
   assert.deepEqual(
     fake.calls.map((call) =>
-      call.body.kind === "chat"
-        ? "chat"
-        : call.body.facts.project?.title,
+      call.body.kind === "chat" ? "chat" : call.body.facts.project?.title,
     ),
     ["Project p0", "chat", "Project p2", "Project p3", "Project p4"],
   );
@@ -814,7 +814,9 @@ test("bubbles cap at two, replace same speaker, expire after bubbleMs and world 
     ["dev", "client"],
   );
   assert.ok(
-    !controller.snapshot.bubbles.some((bubble) => bubble.speaker === "stf_founder"),
+    !controller.snapshot.bubbles.some(
+      (bubble) => bubble.speaker === "stf_founder",
+    ),
   );
 
   timers.advance(100);
@@ -834,9 +836,7 @@ test("bubbles cap at two, replace same speaker, expire after bubbleMs and world 
   // Old dev expiry at t=1100 must not remove the replacement bubble.
   timers.advance(700);
   assert.deepEqual(
-    controller.snapshot.bubbles
-      .map((bubble) => bubble.text)
-      .sort(),
+    controller.snapshot.bubbles.map((bubble) => bubble.text).sort(),
     ["Client first bubble", "Dev updated bubble"],
   );
   // Client expires at t=1200, replacement dev at t=1400.
@@ -951,12 +951,23 @@ test("social release posts arrive newest-first, mark unread only while closed an
   controller.setWailerOpen(false);
   timers.advance(500);
   assert.equal(controller.snapshot.posts.length, 5);
+  assert.equal(
+    new Set(controller.snapshot.posts.slice(0, 3).map((post) => post.id)).size,
+    3,
+  );
   assert.deepEqual(
     controller.snapshot.posts.slice(0, 4).map((post) => post.text),
-    ["Post three", "Post two", "Post one", "Port Juniper is quiet this morning. I will share what I hear around town as the studios get going."],
+    [
+      "Post three",
+      "Post two",
+      "Post one",
+      "Port Juniper is quiet this morning. I will share what I hear around town as the studios get going.",
+    ],
   );
   assert.ok(
-    controller.snapshot.posts.slice(0, 3).every((post) => post.source === "provider"),
+    controller.snapshot.posts
+      .slice(0, 3)
+      .every((post) => post.source === "provider"),
   );
   assert.equal(controller.snapshot.unread, true);
   assert.equal(controller.snapshot.world.length, 2);
@@ -1029,7 +1040,10 @@ test("per-save persistence preserves provenance, isolates saves and ignores corr
     third.snapshot.world.map((line) => line.source),
     ["provider", "provider", "local", "local"],
   );
-  assert.equal(third.snapshot.world[0].id, first.snapshot.world[0].id ?? third.snapshot.world[0].id);
+  assert.equal(
+    third.snapshot.world[0].id,
+    first.snapshot.world[0].id ?? third.snapshot.world[0].id,
+  );
   assert.equal(third.snapshot.posts.length, 2);
   third.dispose();
 
@@ -1102,7 +1116,7 @@ test("stored history respects world, post and seen caps", async () => {
   assert.equal(controller.snapshot.world[0].id, "wold_7");
   assert.equal(
     controller.snapshot.world.at(-1)!.id,
-    fake.calls[0].body.id,
+    fake.calls[0].body.id + ":1",
   );
   const storedAfter = JSON.parse(
     storage.getItem(dialogueStorageKey("save_caps"))!,
@@ -1123,18 +1137,14 @@ test("stored history respects world, post and seen caps", async () => {
 
   // Posts: preload 48, append 6 from one social release, keep newest 50.
   const oldPosts = Array.from({ length: 48 }, (_, i) =>
-    storedLine(
-      "old_" + i,
-      "Old post " + i,
-      {
-        speaker: "june_harbor",
-        name: "June Harbor",
-        handle: "june_harbor",
-        role: "Port Juniper regular",
-        channel: "wailer",
-        source: "local",
-      },
-    ),
+    storedLine("old_" + i, "Old post " + i, {
+      speaker: "june_harbor",
+      name: "June Harbor",
+      handle: "june_harbor",
+      role: "Port Juniper regular",
+      channel: "wailer",
+      source: "local",
+    }),
   );
   const postStorage = fakeStorage({
     [dialogueStorageKey("save_posts")]: JSON.stringify({
@@ -1219,7 +1229,9 @@ test("stored history respects world, post and seen caps", async () => {
     ],
   );
   assert.ok(
-    social.snapshot.posts.slice(0, 6).every((post) => post.source === "provider"),
+    social.snapshot.posts
+      .slice(0, 6)
+      .every((post) => post.source === "provider"),
   );
   assert.equal(social.snapshot.posts.at(-1)!.id, "old_43");
   assert.ok(!social.snapshot.posts.some((post) => post.id === "old_47"));
@@ -1278,9 +1290,7 @@ test("stale save results and timers are discarded and dispose stops playback", a
   assert.equal(controller.snapshot.world.length, 0);
   assert.equal(controller.snapshot.bubbles.length, 0);
   assert.equal(controller.snapshot.posts.length, 2);
-  assert.ok(
-    !JSON.stringify(controller.snapshot).includes("Stale A line"),
-  );
+  assert.ok(!JSON.stringify(controller.snapshot).includes("Stale A line"));
   assert.equal(storage.getItem(dialogueStorageKey("saveA")), storedABefore);
   assert.ok(
     !(storage.getItem(dialogueStorageKey("saveA")) ?? "").includes(

@@ -23,11 +23,7 @@ import {
   parseDialogueProviderResponse,
 } from "./dialogue.ts";
 
-function studioRequest(
-  req: IncomingMessage,
-  origin: string,
-  session: string,
-) {
+function studioRequest(req: IncomingMessage, origin: string, session: string) {
   return (
     req.headers.origin === origin &&
     req.headers["x-studio-session"] === session &&

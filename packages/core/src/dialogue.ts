@@ -24,11 +24,7 @@ export type DialogueChannel = (typeof DIALOGUE_CHANNELS)[number];
 
 export type DialogueKind = "beat" | "chat" | "social";
 export type DialogueTrigger =
-  | "requirements"
-  | "review"
-  | "delivery"
-  | "release"
-  | "chat";
+  "requirements" | "review" | "delivery" | "release" | "chat";
 export type DialogueOutcome = "hit" | "solid" | "miss";
 
 export type DialogueCastMember = Readonly<{
@@ -122,11 +118,7 @@ function assertKeys(
   }
 }
 
-function plainString(
-  value: unknown,
-  where: string,
-  maxLength: number,
-): string {
+function plainString(value: unknown, where: string, maxLength: number): string {
   if (typeof value !== "string") throw Error(`${where} must be a string`);
   if (value.trim().length === 0) throw Error(`${where} must not be empty`);
   if (value.length > maxLength)
@@ -183,11 +175,7 @@ function utf8ByteLength(value: string): number {
     const code = value.charCodeAt(index);
     if (code < 0x80) bytes += 1;
     else if (code < 0x800) bytes += 2;
-    else if (
-      code >= 0xd800 &&
-      code <= 0xdbff &&
-      index + 1 < value.length
-    ) {
+    else if (code >= 0xd800 && code <= 0xdbff && index + 1 < value.length) {
       const next = value.charCodeAt(index + 1);
       if (next >= 0xdc00 && next <= 0xdfff) {
         bytes += 4;
@@ -207,10 +195,7 @@ function deepFreeze<T>(value: T): T {
   return value;
 }
 
-function parseCastMember(
-  raw: unknown,
-  where: string,
-): DialogueCastMember {
+function parseCastMember(raw: unknown, where: string): DialogueCastMember {
   const value = requireRecord(raw, where);
   assertKeys(
     value,
@@ -228,7 +213,11 @@ function parseCastMember(
     throw Error(`${where}.channels must list at least one channel`);
   const channels: DialogueChannel[] = [];
   for (const [index, channel] of value.channels.entries()) {
-    const parsed = oneOf(channel, DIALOGUE_CHANNELS, `${where}.channels[${index}]`);
+    const parsed = oneOf(
+      channel,
+      DIALOGUE_CHANNELS,
+      `${where}.channels[${index}]`,
+    );
     if (channels.includes(parsed))
       throw Error(`${where}.channels must not contain duplicates`);
     channels.push(parsed);
@@ -324,7 +313,11 @@ function parseReceptionFacts(raw: unknown): DialogueFactsReception {
       ? null
       : integer(value.score, "facts.reception.score", 0, 100);
   return {
-    outcome: oneOf(value.outcome, ["hit", "solid", "miss"] as const, "facts.reception.outcome"),
+    outcome: oneOf(
+      value.outcome,
+      ["hit", "solid", "miss"] as const,
+      "facts.reception.outcome",
+    ),
     score,
     clientReply: plainString(
       value.clientReply,
@@ -349,7 +342,9 @@ function parseFacts(raw: unknown): DialogueFacts {
   );
   const day = integer(value.day, "facts.day", 1);
   const week = integer(value.week, "facts.week", 1);
-  const original = Object.hasOwn(value, "original") ? value.original : undefined;
+  const original = Object.hasOwn(value, "original")
+    ? value.original
+    : undefined;
   if (original !== undefined && original !== true)
     throw Error("facts.original must be true when present");
   if (
@@ -527,10 +522,7 @@ export function parseDialogueResponse(
       channel,
     });
   }
-  if (
-    kind === "chat" &&
-    !lines.some((line) => line.speaker === targetId)
-  )
+  if (kind === "chat" && !lines.some((line) => line.speaker === targetId))
     throw Error("chat responses must include a line from targetId");
   return deepFreeze(lines);
 }
@@ -598,7 +590,11 @@ function cleanLine(value: unknown, maxLength: number): string {
     .trimEnd();
 }
 
-function requiredLine(value: unknown, fallback: string, maxLength = MAX_TEXT): string {
+function requiredLine(
+  value: unknown,
+  fallback: string,
+  maxLength = MAX_TEXT,
+): string {
   return cleanLine(value, maxLength) || fallback;
 }
 
@@ -628,7 +624,11 @@ const STAFF_HANDLE: Readonly<Record<string, string>> = Object.freeze({
   lead: "rei_park",
 });
 
-function staffMember(person: { id: string; name: string; role: string }): DialogueCastMember {
+function staffMember(person: {
+  id: string;
+  name: string;
+  role: string;
+}): DialogueCastMember {
   const id = person.id;
   const persona =
     STAFF_PERSONA[id] ??
@@ -833,12 +833,20 @@ type MutableFacts = {
   reception?: MutableReceptionFacts;
 };
 
-function safeInt(value: unknown, fallback: number, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+function safeInt(
+  value: unknown,
+  fallback: number,
+  min = 0,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
   return Math.min(max, Math.max(min, Math.round(value)));
 }
 
-function projectFacts(state: StudioState, project: StudioProject): MutableProjectFacts {
+function projectFacts(
+  state: StudioState,
+  project: StudioProject,
+): MutableProjectFacts {
   const staff = staffRoster(state).map((person) =>
     requiredLine(person.name, "Studio teammate"),
   );
@@ -849,34 +857,49 @@ function projectFacts(state: StudioState, project: StudioProject): MutableProjec
     need: requiredLine(project.need, "The agreed project brief."),
     constraints: cleanList(project.constraints, MAX_FACT_LIST),
     requiredFeatures: cleanList(
-      (project.requiredFeatures ?? []).slice(0, MAX_FACT_LIST).map((feature) =>
-        requiredLine(feature.title, "Feature"),
-      ),
+      (project.requiredFeatures ?? [])
+        .slice(0, MAX_FACT_LIST)
+        .map((feature) => requiredLine(feature.title, "Feature")),
       MAX_FACT_LIST,
     ),
     deadlineDay: safeInt(project.deadlineDay, 1, 1),
     remainingWorkPoints: safeInt(project.remainingWorkPoints, 0, 0),
-    qualityPercent: safeInt(Math.round((project.qualityBps ?? 0) / 100), 0, 0, 100),
+    qualityPercent: safeInt(
+      Math.round((project.qualityBps ?? 0) / 100),
+      0,
+      0,
+      100,
+    ),
     staff: cleanList(staff, MAX_CAST),
   };
 }
 
-function receptionFacts(state: StudioState, project: StudioProject): MutableReceptionFacts | null {
+function receptionFacts(
+  state: StudioState,
+  project: StudioProject,
+): MutableReceptionFacts | null {
   if (project.status !== "delivered" || project.original) return null;
-  const reception = receptions(state).find((item) => item.projectId === project.id);
+  const reception = receptions(state).find(
+    (item) => item.projectId === project.id,
+  );
   if (!reception) return null;
   return {
     outcome: reception.outcome,
     score:
-      reception.score === null
-        ? null
-        : safeInt(reception.score, 0, 0, 100),
-    clientReply: requiredLine(reception.clientReply, "Thank you for the delivery."),
+      reception.score === null ? null : safeInt(reception.score, 0, 0, 100),
+    clientReply: requiredLine(
+      reception.clientReply,
+      "Thank you for the delivery.",
+    ),
     failedChecks: cleanList(reception.failedChecks, MAX_FACT_LIST),
   };
 }
 
-function mutableFacts(state: StudioState, project: StudioProject | null, includeProject: boolean): MutableFacts {
+function mutableFacts(
+  state: StudioState,
+  project: StudioProject | null,
+  includeProject: boolean,
+): MutableFacts {
   const facts: MutableFacts = {
     day: safeInt(state.day, 1, 1),
     week: safeInt(state.week, 1, 1),
@@ -933,7 +956,12 @@ export function buildDialogueRequest(
   const castSource =
     kind === "social" || trigger === "release"
       ? deepFreeze(townCast())
-      : dialogueCast(state, trigger, project, trigger === "chat" ? beat.targetId : undefined);
+      : dialogueCast(
+          state,
+          trigger,
+          project,
+          trigger === "chat" ? beat.targetId : undefined,
+        );
   const castList: Array<{
     id: string;
     name: string;
@@ -980,7 +1008,8 @@ export function buildDialogueRequest(
     if (typeof beat.targetId !== "string" || !castIds.has(beat.targetId))
       throw Error("chat targetId must be present in the request cast");
     const parsed = parseChatInput(beat.playerLine);
-    if (parsed === null) throw Error("playerLine must be a one-line message of 1..240 characters");
+    if (parsed === null)
+      throw Error("playerLine must be a one-line message of 1..240 characters");
     targetId = beat.targetId;
     playerLine = parsed;
   }
@@ -1022,7 +1051,10 @@ export function buildDialogueRequest(
   if (overLimit() && facts.project) {
     for (const cap of [2, 1, 0]) {
       facts.project.constraints = facts.project.constraints.slice(0, cap);
-      facts.project.requiredFeatures = facts.project.requiredFeatures.slice(0, cap);
+      facts.project.requiredFeatures = facts.project.requiredFeatures.slice(
+        0,
+        cap,
+      );
       if (!overLimit()) break;
     }
   }
@@ -1040,14 +1072,15 @@ export function buildDialogueRequest(
   }
   if (overLimit()) {
     // Emergency clamp for pathological state values; keeps the contract legal.
-    if (facts.title !== undefined) facts.title = cleanLine(facts.title, 60) || "Launch";
+    if (facts.title !== undefined)
+      facts.title = cleanLine(facts.title, 60) || "Launch";
     if (facts.project) {
       facts.project.title = cleanLine(facts.project.title, 60) || "Project";
       facts.project.kind = cleanLine(facts.project.kind, 40) || "project";
       facts.project.client = cleanLine(facts.project.client, 60) || "Client";
-      facts.project.staff = facts.project.staff.slice(0, 2).map(
-        (name) => cleanLine(name, 40) || "Studio teammate",
-      );
+      facts.project.staff = facts.project.staff
+        .slice(0, 2)
+        .map((name) => cleanLine(name, 40) || "Studio teammate");
       facts.project.need = cleanLine(facts.project.need, 60) || "The brief.";
       facts.project.constraints = facts.project.constraints.map(
         (item) => cleanLine(item, 60) || "Keep it clear",
@@ -1057,7 +1090,8 @@ export function buildDialogueRequest(
       );
     }
     if (facts.reception) {
-      facts.reception.clientReply = cleanLine(facts.reception.clientReply, 60) || "Thanks.";
+      facts.reception.clientReply =
+        cleanLine(facts.reception.clientReply, 60) || "Thanks.";
       facts.reception.failedChecks = facts.reception.failedChecks.map(
         (item) => cleanLine(item, 60) || "Check",
       );
@@ -1077,7 +1111,10 @@ function shortenText(value: string): string {
   return trimmed || value.slice(0, 1);
 }
 
-function channelFor(member: DialogueCastMember, preferred: DialogueChannel): DialogueChannel {
+function channelFor(
+  member: DialogueCastMember,
+  preferred: DialogueChannel,
+): DialogueChannel {
   if (member.channels.includes(preferred)) return preferred;
   const fallback = preferred === "bubble" ? "world" : "bubble";
   if (member.channels.includes(fallback)) return fallback;
@@ -1085,16 +1122,23 @@ function channelFor(member: DialogueCastMember, preferred: DialogueChannel): Dia
 }
 
 function shortTitle(facts: DialogueFacts): string {
-  const raw = requiredLine(facts.title ?? facts.project?.title, "the new project");
+  const raw = requiredLine(
+    facts.title ?? facts.project?.title,
+    "the new project",
+  );
   return raw.length > 52 ? raw.slice(0, 49).trimEnd() + "..." : raw;
 }
 
 function shortNeed(facts: DialogueFacts): string {
   const raw = cleanLine(facts.project?.need, 72);
-  return raw.length > 48 ? raw.slice(0, 45).trimEnd() + "..." : raw || "the brief";
+  return raw.length > 48
+    ? raw.slice(0, 45).trimEnd() + "..."
+    : raw || "the brief";
 }
 
-export function fallbackDialogue(request: DialogueRequest): readonly DialogueLine[] {
+export function fallbackDialogue(
+  request: DialogueRequest,
+): readonly DialogueLine[] {
   const cast = request.cast;
   if (cast.length === 0) throw Error("request cast must not be empty");
   const title = shortTitle(request.facts);
@@ -1165,7 +1209,12 @@ export function fallbackDialogue(request: DialogueRequest): readonly DialogueLin
         channel: channelFor(bystander, "world"),
       });
     }
-    return parseDialogueResponse({ lines }, cast, request.kind, request.targetId);
+    return parseDialogueResponse(
+      { lines },
+      cast,
+      request.kind,
+      request.targetId,
+    );
   }
 
   const first = cast[0];
@@ -1222,7 +1271,9 @@ export function fallbackDialogue(request: DialogueRequest): readonly DialogueLin
 
 // ---- Pure transition beat detection ----
 
-function isOriginalProject(project: Pick<StudioProject, "original" | "path">): boolean {
+function isOriginalProject(
+  project: Pick<StudioProject, "original" | "path">,
+): boolean {
   return Boolean(project.original) || project.path === "original";
 }
 
@@ -1238,11 +1289,7 @@ export function dialogueBeats(
   // First pass in stable after-project order: requirements, reviews, deliveries.
   for (const project of after.projects) {
     const prior = beforeById.get(project.id);
-    if (
-      !prior &&
-      project.path === "contract" &&
-      !isOriginalProject(project)
-    ) {
+    if (!prior && project.path === "contract" && !isOriginalProject(project)) {
       beats.push({
         key: `requirements:${project.id}`,
         kind: "beat",

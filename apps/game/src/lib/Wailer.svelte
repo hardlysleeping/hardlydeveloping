@@ -37,9 +37,7 @@
 
   function handleDialogKeydown(event: KeyboardEvent) {
     if (event.key !== "Tab" || !dialogEl) return;
-    const items = Array.from(
-      dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE),
-    );
+    const items = Array.from(dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE));
     if (!items.length) {
       event.preventDefault();
       dialogEl.focus();
@@ -123,8 +121,10 @@
             <span
               class="wailer-avatar"
               style={`--avatar-hue:${meta.hue}`}
-              aria-hidden="true">{meta.initials}</span
+              aria-hidden="true"
             >
+              {meta.initials}
+            </span>
             <div class="wailer-post-body">
               <div class="wailer-who">
                 <strong>{post.name}</strong>
@@ -136,15 +136,18 @@
               </div>
               <p class="wailer-text">{post.text}</p>
               <div class="wailer-metrics">
-                <span aria-label={`${meta.replies} replies`} title="Replies"
-                  ><span aria-hidden="true">↩</span> {meta.replies}</span
-                >
-                <span aria-label={`${meta.reposts} reposts`} title="Reposts"
-                  ><span aria-hidden="true">⇄</span> {meta.reposts}</span
-                >
-                <span aria-label={`${meta.likes} likes`} title="Likes"
-                  ><span aria-hidden="true">♡</span> {meta.likes}</span
-                >
+                <span aria-label={`${meta.replies} replies`} title="Replies">
+                  <span aria-hidden="true">↩</span>
+                  {meta.replies}
+                </span>
+                <span aria-label={`${meta.reposts} reposts`} title="Reposts">
+                  <span aria-hidden="true">⇄</span>
+                  {meta.reposts}
+                </span>
+                <span aria-label={`${meta.likes} likes`} title="Likes">
+                  <span aria-hidden="true">♡</span>
+                  {meta.likes}
+                </span>
               </div>
             </div>
           </article>

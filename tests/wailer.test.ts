@@ -8,9 +8,7 @@ import {
 import { MAX_TEXT } from "../packages/core/src/dialogue.ts";
 import type { DialogueStoredLine } from "../apps/game/src/lib/dialogue.ts";
 
-function post(
-  overrides: Partial<DialogueStoredLine> = {},
-): DialogueStoredLine {
+function post(overrides: Partial<DialogueStoredLine> = {}): DialogueStoredLine {
   return Object.freeze({
     id: "job_11111111-1111-4111-8111-111111111111",
     speaker: "june_harbor",
@@ -72,7 +70,10 @@ test("wailer local footer follows the newest post source", () => {
     true,
   );
   assert.equal(
-    wailerShowsLocalFooter([post({ source: "provider" }), post({ source: "local" })]),
+    wailerShowsLocalFooter([
+      post({ source: "provider" }),
+      post({ source: "local" }),
+    ]),
     false,
   );
   assert.equal(wailerShowsLocalFooter([post({ source: "provider" })]), false);
@@ -102,10 +103,7 @@ test("wailer seed posts are two valid local wailer lines", () => {
   );
 });
 
-import {
-  addresses,
-  portButtonLabel,
-} from "../apps/game/src/renderers/port.ts";
+import { addresses, portButtonLabel } from "../apps/game/src/renderers/port.ts";
 import {
   clearOfRoads,
   stationX,

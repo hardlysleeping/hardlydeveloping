@@ -123,7 +123,9 @@
           data-testid="chat-input"
           type="text"
           maxlength="240"
-          placeholder={selected ? `Message ${selected.name}` : "No one to talk to yet"}
+          placeholder={selected
+            ? `Message ${selected.name}`
+            : "No one to talk to yet"}
           bind:value={text}
           autocomplete="off"
           enterkeyhint="send"
