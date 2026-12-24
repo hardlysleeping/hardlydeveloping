@@ -1291,8 +1291,10 @@
   data-reduced-motion={settings.reducedMotion}
   style={themeStyle}
 >
-  {#if studio && !cityOpen}<Skyline day={studio.day} />{/if}
-  <div class="wrap">
+  {#if studio && !cityOpen}<div class="skyline-slot" inert={wailerOpen}>
+      <Skyline day={studio.day} />
+    </div>{/if}
+  <div class="wrap" inert={wailerOpen}>
     <header class="topbar">
       <div>
         <b class="brand">Hardly<span>Developing</span></b>
@@ -2802,7 +2804,7 @@
     {/if}
   {/snippet}
   {#if popup && studio}
-    <div class="popup-layer">
+    <div class="popup-layer" inert={wailerOpen}>
       <button
         class="popup-backdrop"
         type="button"
@@ -3508,23 +3510,25 @@
   />
 
   {#if drawerOpen && studio}
-    <!-- prettier-ignore -->
-    <ManagementDrawer
-      state={studio}
-      {offers}
-      {selectedOptional}
-      {settings}
-      {activePacks}
-      {availablePacks}
-      canExport={exportAvailable}
-      {busy}
-      onclose={closeDrawer}
-      onaction={handleDrawerAction}
-      onstarter={handleDrawerStarter}
-      onexport={()=>exportZip()}
-      onsettings={updateSettings}
-      exportLabel={project?.status === "delivered" ? "Download ZIP again" : "Export ZIP"}
-    />
+    <div inert={wailerOpen}>
+      <!-- prettier-ignore -->
+      <ManagementDrawer
+        state={studio}
+        {offers}
+        {selectedOptional}
+        {settings}
+        {activePacks}
+        {availablePacks}
+        canExport={exportAvailable}
+        {busy}
+        onclose={closeDrawer}
+        onaction={handleDrawerAction}
+        onstarter={handleDrawerStarter}
+        onexport={()=>exportZip()}
+        onsettings={updateSettings}
+        exportLabel={project?.status === "delivered" ? "Download ZIP again" : "Export ZIP"}
+      />
+    </div>
   {/if}
 </main>
 

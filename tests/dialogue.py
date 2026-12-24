@@ -161,6 +161,18 @@ try:
         page.get_by_test_id("wailer-toggle").click()
         wailer = page.get_by_role("dialog", name="Wailer")
         expect(wailer).to_be_visible()
+        assert page.evaluate(
+            "document.querySelector('.wrap').inert === true"
+        )
+        wailer.focus()
+        page.keyboard.press("Shift+Tab")
+        assert page.evaluate(
+            "document.activeElement.classList.contains('wailer-close')"
+        )
+        page.keyboard.press("Tab")
+        assert page.evaluate(
+            "document.activeElement.classList.contains('wailer-close')"
+        )
         expect(wailer.locator(".wailer-tagline")).to_have_text(
             "What Port Juniper is wailing about."
         )
@@ -191,6 +203,9 @@ try:
         page.keyboard.press("Escape")
         expect(wailer).to_have_count(0)
         expect(toggle).to_be_focused()
+        assert page.evaluate(
+            "document.querySelector('.wrap').inert === false"
+        )
         toggle.click()
         expect(wailer).to_be_visible()
         reopened_first = page.get_by_test_id("wailer-post").nth(0)

@@ -45,10 +45,14 @@
     }
     const first = items[0];
     const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
+    const active = document.activeElement;
+    const outside = active === dialogEl || !dialogEl.contains(active);
+    if (event.shiftKey) {
+      if (outside || active === first) {
+        event.preventDefault();
+        last.focus();
+      }
+    } else if (outside || active === last) {
       event.preventDefault();
       first.focus();
     }
