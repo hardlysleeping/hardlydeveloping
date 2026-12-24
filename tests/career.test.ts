@@ -35,6 +35,7 @@ import {
   reduceStudio,
   replayStudio,
   allocationPreview,
+  midbuildDecision,
   studioSnapshot,
   type StudioAction,
   type StudioOffer,
@@ -249,6 +250,11 @@ test("delegated and founder builds progress independently, then hand off in ship
   c.act(delegate);
   c.reject(delegate);
   const office = c.state.projects.at(-1)!;
+  assert.equal(office.midbuild?.option, null);
+  assert.deepEqual(
+    midbuildDecision(c.state, office.id)?.options.map((option) => option.id),
+    ["polish", "trim"],
+  );
   assert.equal(activeProject(c.state), null);
   assert.equal(team(c.state).work, 0);
   assert.equal(team(c.state).payroll, 32000);

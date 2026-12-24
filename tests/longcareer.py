@@ -83,6 +83,25 @@ try:
             career.get_by_role("button", name="Read " + title).click()
             popup.get_by_role("button", name="Accept " + title).click()
             popup.get_by_role("button", name="Open pinboard").click()
+            decision = popup.get_by_test_id("midbuild-decision-popup")
+            if index == 0:
+                expect(decision).to_be_visible()
+                expect(decision).to_contain_text("Add a signature polish pass")
+                expect(decision).to_contain_text("Trim scope to ship sooner")
+                expect(decision).to_contain_text("Fee +")
+                expect(decision).to_contain_text("reception 96 (hit)")
+                expect(decision).to_contain_text("reception 84 (solid)")
+                expect(decision).to_contain_text("No answer before the build finishes")
+                expect(decision).to_contain_text("docks 5 reception points")
+            option = (
+                "Add a signature polish pass"
+                if index < 3
+                else "Trim scope to ship sooner"
+            )
+            decision.get_by_role("button", name=re.compile(option)).click()
+            expect(popup.get_by_test_id("midbuild-chosen-popup")).to_contain_text(
+                option
+            )
             next_day = popup.get_by_role("button", name="Next day")
             for _ in range(6):
                 if not next_day.count():

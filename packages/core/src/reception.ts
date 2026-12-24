@@ -8,6 +8,7 @@
  * randomness or network.
  */
 import { staffRosterAt } from "./staff.ts";
+import { midbuildReceptionModifier } from "./midbuild.ts";
 import type { StudioProject, StudioState } from "./studio.ts";
 
 export const FICTIONAL_CRITICS: readonly string[] = Object.freeze([
@@ -118,9 +119,10 @@ function reviewScore(project: StudioProject): number | null {
   const checks = project.review?.checks ?? [];
   if (checks.length === 0) return null;
   const passed = checks.filter((check) => check.result === "pass").length;
-  return Math.round(
+  const raw = Math.round(
     (passed / checks.length) * (project.qualityBps / 10000) * 100,
   );
+  return clamp(raw + midbuildReceptionModifier(project), 0, 100);
 }
 
 function failedRequiredLabels(project: StudioProject): string[] {

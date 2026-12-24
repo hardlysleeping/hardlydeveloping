@@ -67,6 +67,7 @@
     activeProject,
     allocationPreview,
     canDebug,
+    midbuildDecision,
     reduceStudio,
     type StudioAllocationId,
     cashCents,
@@ -1850,6 +1851,7 @@
               {#if active.status === "developing"}
                 {@const change = changeRequest(active)}
                 {@const forecast = allocationPreview(studio, active.id)}
+                {@const decision = midbuildDecision(studio, active.id)}
                 <p>
                   {canDebug(studio, active)
                     ? "Tap the bug in the room for up to +2% quality!"
@@ -1867,6 +1869,43 @@
                     : formatCash(forecast.projectedSettlementCents) +
                       " on delivery"}
                 </strong>
+                {#if decision && decision.chosen === null}
+                  <section
+                    class="receipt midbuild"
+                    data-testid="midbuild-decision"
+                    aria-label="Mid-build decision"
+                  >
+                    <strong>Mid-build call · {active.title}</strong>
+                    <p>Pick one before the build finishes:</p>
+                    {#each decision.options as option (option.id)}
+                      <button
+                        class="chip midbuild-option"
+                        disabled={busy}
+                        onclick={() =>
+                          runAction({
+                            type: "decide_midbuild",
+                            projectId: active.id,
+                            option: option.id,
+                          })}
+                      >
+                        <strong>{option.label}</strong>
+                        <span>
+                          Fee {option.feeDeltaCents > 0
+                            ? "+" + formatCash(option.feeDeltaCents)
+                            : "same"} ({formatCash(option.feeCents)})
+                        </span>
+                        <span>{option.detail}</span>
+                      </button>
+                    {/each}
+                    <p class="small" data-testid="midbuild-ignore">
+                      {decision.undecided.detail}
+                    </p>
+                  </section>
+                {:else if decision?.chosenLabel}
+                  <p class="small" data-testid="midbuild-chosen">
+                    Mid-build call · {decision.chosenLabel}
+                  </p>
+                {/if}
                 {#if change}
                   <div class="receipt">
                     <strong>Client request · +{formatCash(change.fee)}</strong>
@@ -2272,6 +2311,7 @@
                   {@const office = properties(studio).find(
                     (p) => p.id === officeId(job.briefId),
                   )}
+                  {@const decision = midbuildDecision(studio, job.id)}
                   <div class="growth">
                     <b>{office?.name} · {person?.name}</b>
                     <span>
@@ -2284,6 +2324,40 @@
                       value={job.work.spent}
                       max={job.workPoints}
                     ></progress>
+                    {#if job.status === "developing" && decision && decision.chosen === null}
+                      <div
+                        class="midbuild"
+                        data-testid="branch-midbuild"
+                        aria-label="Mid-build decision"
+                      >
+                        <strong>Mid-build call · {job.title}</strong>
+                        {#each decision.options as option (option.id)}
+                          <button
+                            class="chip midbuild-option"
+                            disabled={busy}
+                            onclick={() =>
+                              runAction({
+                                type: "decide_midbuild",
+                                projectId: job.id,
+                                option: option.id,
+                              })}
+                          >
+                            <strong>{option.label}</strong>
+                            <span>
+                              Fee {option.feeDeltaCents > 0
+                                ? "+" + formatCash(option.feeDeltaCents)
+                                : "same"} ({formatCash(option.feeCents)})
+                            </span>
+                            <span>{option.detail}</span>
+                          </button>
+                        {/each}
+                        <p class="small">{decision.undecided.detail}</p>
+                      </div>
+                    {:else if decision?.chosenLabel}
+                      <p class="small" data-testid="branch-midbuild-chosen">
+                        Mid-build call · {decision.chosenLabel}
+                      </p>
+                    {/if}
                     {#if job.status === "review"}<button
                         disabled={busy || !!active}
                         onclick={() => takeReview(job.id)}
@@ -2874,6 +2948,42 @@
             {@const current = workPopup.project}
             {#if current.status === "developing"}
               {@const change = changeRequest(current)}
+              {@const decision = midbuildDecision(studio, current.id)}
+              {#if decision && decision.chosen === null}
+                <section
+                  class="card growth midbuild"
+                  data-testid="midbuild-decision-popup"
+                  aria-label="Mid-build decision"
+                >
+                  <strong>Mid-build call · {current.title}</strong>
+                  <p>Pick one before the build finishes:</p>
+                  {#each decision.options as option (option.id)}
+                    <button
+                      class="chip midbuild-option"
+                      disabled={busy}
+                      onclick={() =>
+                        runAction({
+                          type: "decide_midbuild",
+                          projectId: current.id,
+                          option: option.id,
+                        })}
+                    >
+                      <strong>{option.label}</strong>
+                      <span>
+                        Fee {option.feeDeltaCents > 0
+                          ? "+" + formatCash(option.feeDeltaCents)
+                          : "same"} ({formatCash(option.feeCents)})
+                      </span>
+                      <span>{option.detail}</span>
+                    </button>
+                  {/each}
+                  <p class="small">{decision.undecided.detail}</p>
+                </section>
+              {:else if decision?.chosenLabel}
+                <p class="small" data-testid="midbuild-chosen-popup">
+                  Mid-build call · {decision.chosenLabel}
+                </p>
+              {/if}
               {#if change}
                 <section class="card growth">
                   <strong>Client request · {change.feature.title}</strong>
@@ -3366,6 +3476,23 @@
   .growth progress {
     width: 100%;
     accent-color: var(--accent);
+  }
+  .midbuild {
+    display: grid;
+    gap: 8px;
+  }
+  .midbuild-option {
+    display: grid;
+    gap: 2px;
+    justify-items: start;
+    text-align: left;
+    white-space: normal;
+    width: 100%;
+    padding: 8px 10px;
+  }
+  .midbuild-option span {
+    font-size: 11px;
+    opacity: 0.85;
   }
   .topbar {
     display: flex;

@@ -2315,8 +2315,24 @@
     "work": "While a client project is developing, offer one concrete choice (for example faster delivery vs extra scope/polish) with a visible preview of fee, time and reception consequences; the choice must change later state and outcome.",
     "accept": "Each accepted client project surfaces one decision mid-build, previews both consequences, records the chosen option in state and affects delivery or reception accordingly; ignoring or delaying the choice has a clear stated consequence.",
     "area": "packages/core + apps/game",
+    "status": "Done",
+    "starter": "Shipped",
+    "order": 133
+  },
+  {
+    "id": "HS-134",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Game loop",
+    "title": "Unlock a visible mid-career studio upgrade and mechanic",
+    "depends": [
+      "HS-133"
+    ],
+    "work": "Add one growth purchase in the studio that visibly changes the room and changes how future projects play, with its cost and effect previewed before purchase.",
+    "accept": "A mid-career growth unlock buys a visible room change and a deterministic mechanic change reflected in future project previews and outcomes; older saves keep their state; the action validates and replays deterministically.",
+    "area": "packages/core + apps/game",
     "status": "Backlog",
     "starter": "Planned",
-    "order": 133
+    "order": 134
   }
 ]

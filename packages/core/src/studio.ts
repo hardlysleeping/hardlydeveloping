@@ -48,6 +48,26 @@ import {
   type SpecialistId,
 } from "./career.ts";
 import { nextRng, normalizeSeed, UINT32_MAX } from "./rng.ts";
+import {
+  applyMidbuildChoice,
+  isMidbuildOptionId,
+  MIDBUILD_OPTION_LABELS,
+  MIDBUILD_OPTION_IDS,
+  MIDBUILD_POLISH_EXTRA_DAYS,
+  MIDBUILD_POLISH_WORK_POINTS,
+  MIDBUILD_RECEPTION_SWING,
+  MIDBUILD_UNDECIDED_PENALTY,
+  midbuildFeeBonusCents,
+  midbuildRecord,
+  midbuildTrimPoints,
+  type MidbuildOptionId,
+  type MidbuildRecord,
+} from "./midbuild.ts";
+import {
+  HIT_RECEPTION_SCORE,
+  POOR_RECEPTION_SCORE,
+  type ReceptionOutcome,
+} from "./reception.ts";
 import type { Category } from "./game.ts";
 
 /** One founder produces ten work points per day. */
@@ -271,6 +291,8 @@ export type StudioProject = {
   depositCents: number;
   acceptedDay: number;
   deadlineDay: number;
+  /** Mid-build client call offered once per accepted client project. */
+  midbuild?: MidbuildRecord;
   artifactId: string | null;
   candidateVersionId: string | null;
   approvedVersionId: string | null;
@@ -328,6 +350,11 @@ export type StudioAction =
   | { type: "acquire"; building: string; blueprint?: Blueprint }
   | { type: "recruit"; specialist: SpecialistId; level: number }
   | { type: "accept_change"; projectId: string }
+  | {
+      type: "decide_midbuild";
+      projectId: string;
+      option: MidbuildOptionId;
+    }
   | { type: "buy_room_prop"; propId: StudioRoomPropId }
   | { type: "set_paused"; paused: boolean }
   | { type: "set_speed"; speed: StudioSpeed }
@@ -402,6 +429,37 @@ export type StudioAllocationPreview = Readonly<{
   projectedLatePenaltyCents: number;
   projectedSettlementCents: number;
   isCurrent: boolean;
+}>;
+
+export type MidbuildOptionPreview = Readonly<{
+  id: MidbuildOptionId;
+  label: string;
+  feeDeltaCents: number;
+  feeCents: number;
+  workDelta: number;
+  remainingWorkPoints: number;
+  finishDay: number;
+  deadlineDay: number;
+  lateDays: number;
+  score: number | null;
+  outcome: ReceptionOutcome;
+  settlementCents: number;
+  detail: string;
+}>;
+
+export type MidbuildDecisionView = Readonly<{
+  projectId: string;
+  offeredDay: number;
+  chosen: MidbuildOptionId | null;
+  chosenLabel: string | null;
+  decidedDay: number | null;
+  options: readonly MidbuildOptionPreview[];
+  undecided: Readonly<{
+    penalty: number;
+    score: number | null;
+    outcome: ReceptionOutcome;
+    detail: string;
+  }>;
 }>;
 
 function reject(
@@ -605,6 +663,24 @@ export function stateProblem(state: unknown): string | null {
       (project.qualityBps as number) > MAX_STUDIO_QUALITY_BPS
     )
       return "state.projects qualityBps must be an integer between 0 and 10000";
+    if (project.midbuild !== undefined) {
+      const record = project.midbuild;
+      if (
+        !isRecord(record) ||
+        !hasOnlyKeys(record, ["offeredDay", "option", "decidedDay"]) ||
+        !isSafeInt(record.offeredDay, 1) ||
+        record.offeredDay > Number(state.day)
+      )
+        return "Invalid mid-build decision";
+      if (record.option === null) {
+        if (record.decidedDay !== null) return "Invalid mid-build decision";
+      } else if (
+        !isMidbuildOptionId(record.option) ||
+        !isSafeInt(record.decidedDay, record.offeredDay) ||
+        record.decidedDay > Number(state.day)
+      )
+        return "Invalid mid-build decision";
+    }
   }
   if (state.research !== undefined) {
     if (
@@ -909,6 +985,124 @@ export function allocationPreview(
     projectedLatePenaltyCents: penalty,
     projectedSettlementCents,
     isCurrent: project.allocation === candidateId,
+  });
+}
+
+function clampScore(value: number): number {
+  return Math.max(0, Math.min(100, value));
+}
+
+function midbuildOutcome(
+  score: number | null,
+  lateDays: number,
+  settlementCents: number,
+): ReceptionOutcome {
+  if (lateDays > 0 || settlementCents <= 0) return "miss";
+  if (score === null) return "solid";
+  if (score < POOR_RECEPTION_SCORE) return "miss";
+  return score >= HIT_RECEPTION_SCORE ? "hit" : "solid";
+}
+
+/**
+ * Preview the offered mid-build decision for a project without changing state.
+ * Returns null when the project has no offered call (original games, branch
+ * builds and legacy saves without one).
+ */
+export function midbuildDecision(
+  state: StudioState,
+  projectId: string,
+): MidbuildDecisionView | null {
+  const project = findProject(state, projectId);
+  if (!project?.midbuild) return null;
+  const forecast = allocationPreview(state, projectId);
+  const rawScore = Math.round(forecast.projectedQualityBps / 100);
+  const baseLateDays = Math.max(
+    0,
+    forecast.projectedFinishDay - project.deadlineDay,
+  );
+  const baseSettlement = Math.max(
+    0,
+    project.feeCents -
+      project.depositCents +
+      qualityAdjustmentCents(project.feeCents, forecast.projectedQualityBps) -
+      lateDeliveryPenaltyCents(project.feeCents, baseLateDays),
+  );
+  const options =
+    project.midbuild.option === null
+      ? MIDBUILD_OPTION_IDS.map((id): MidbuildOptionPreview => {
+          const feeCents =
+            id === "polish"
+              ? project.feeCents + midbuildFeeBonusCents(project.feeCents)
+              : project.feeCents;
+          const deadlineDay =
+            project.deadlineDay +
+            (id === "polish" ? MIDBUILD_POLISH_EXTRA_DAYS : 0);
+          const workDelta =
+            id === "polish"
+              ? MIDBUILD_POLISH_WORK_POINTS
+              : -midbuildTrimPoints(
+                  project.remainingWorkPoints,
+                  forecast.workPointsPerDay,
+                );
+          const remaining = project.remainingWorkPoints + workDelta;
+          const finishDay =
+            state.day +
+            (remaining > 0
+              ? Math.ceil(remaining / forecast.workPointsPerDay)
+              : 0);
+          const lateDays = Math.max(0, finishDay - deadlineDay);
+          const score = clampScore(
+            rawScore +
+              (id === "polish"
+                ? MIDBUILD_RECEPTION_SWING
+                : -MIDBUILD_RECEPTION_SWING),
+          );
+          const settlementCents = Math.max(
+            0,
+            feeCents -
+              project.depositCents +
+              qualityAdjustmentCents(feeCents, forecast.projectedQualityBps) -
+              lateDeliveryPenaltyCents(feeCents, lateDays),
+          );
+          const outcome = midbuildOutcome(score, lateDays, settlementCents);
+          return Object.freeze({
+            id,
+            label: MIDBUILD_OPTION_LABELS[id],
+            feeDeltaCents: feeCents - project.feeCents,
+            feeCents,
+            workDelta,
+            remainingWorkPoints: remaining,
+            finishDay,
+            deadlineDay,
+            lateDays,
+            score,
+            outcome,
+            settlementCents,
+            detail: `${workDelta >= 0 ? "+" : ""}${workDelta} work points · finish day ${finishDay} (due day ${deadlineDay}) · reception ${score} (${outcome})`,
+          });
+        })
+      : [];
+  const undecidedScore = clampScore(rawScore - MIDBUILD_UNDECIDED_PENALTY);
+  const undecidedOutcome = midbuildOutcome(
+    undecidedScore,
+    baseLateDays,
+    baseSettlement,
+  );
+  return Object.freeze({
+    projectId: project.id,
+    offeredDay: project.midbuild.offeredDay,
+    chosen: project.midbuild.option,
+    chosenLabel: project.midbuild.option
+      ? MIDBUILD_OPTION_LABELS[project.midbuild.option]
+      : null,
+    decidedDay: project.midbuild.decidedDay,
+    options: Object.freeze(options),
+    undecided: Object.freeze({
+      penalty: MIDBUILD_UNDECIDED_PENALTY,
+      score: undecidedScore,
+      outcome: undecidedOutcome,
+      detail: `No answer before the build finishes: it ships as planned and the client docks ${MIDBUILD_UNDECIDED_PENALTY} reception points (${undecidedScore} → ${undecidedOutcome}).`,
+    }),
   });
 }
 
@@ -1505,6 +1699,38 @@ export function reduceStudio(
       })),
     };
   }
+  if (action.type === "decide_midbuild") {
+    if (
+      !hasOnlyKeys(action, ["type", "projectId", "option"]) ||
+      !isNonEmptyString(action.projectId) ||
+      !isMidbuildOptionId(action.option)
+    )
+      return reject(
+        state,
+        "malformed_action",
+        "decide_midbuild needs projectId and polish or trim",
+      );
+    const target = findProject(state, action.projectId);
+    if (!target?.midbuild || target.status !== "developing")
+      return reject(state, "wrong_project_state", "No open mid-build call");
+    if (target.midbuild.option !== null)
+      return reject(
+        state,
+        "wrong_project_state",
+        "Mid-build call already answered",
+      );
+    return {
+      ok: true,
+      state: updateProject(state, target.id, (p) =>
+        applyMidbuildChoice(
+          p,
+          action.option,
+          state.day,
+          productionProfile(state, p, p.allocation).workPointsPerDay,
+        ),
+      ),
+    };
+  }
   if (action.type === "buy_room_prop") {
     if (!hasOnlyKeys(action, ["type", "propId"]))
       return reject(
@@ -1862,6 +2088,7 @@ export function reduceStudio(
         state.day +
         offer.days +
         (branch ? branch.extraDays - team(state).days : 0),
+      ...(!original ? { midbuild: midbuildRecord(state.day) } : {}),
       artifactId: null,
       candidateVersionId: null,
       approvedVersionId: null,

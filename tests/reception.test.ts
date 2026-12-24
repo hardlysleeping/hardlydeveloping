@@ -230,6 +230,8 @@ test("late deliveries and weak polish turn into misses that cost reputation and 
   const hitState = deliveredCafe();
   const weak = structuredClone(hitState);
   weak.projects[0].qualityBps = 5000;
+  // Older saves predate the mid-build call, so the score is quality alone.
+  delete weak.projects[0].midbuild;
   const weakReception = latestReception(weak)!;
   assert.equal(weakReception.outcome, "miss");
   assert.ok(

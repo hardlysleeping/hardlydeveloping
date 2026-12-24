@@ -61,6 +61,11 @@ export function studioMoment(
     case "accept_change":
       parts.push("Extra work approved");
       break;
+    case "decide_midbuild":
+      parts.push(
+        action.option === "polish" ? "Polish pass chosen" : "Scope trimmed",
+      );
+      break;
     case "accept_contract":
       parts.push(action.originalTitle ? "Game funded" : "Deposit received");
       break;
