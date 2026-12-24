@@ -75,6 +75,7 @@
   let inspector = $state<HTMLElement>();
   const defaultNames = ["Juniper Works", "Juniper Works 2"];
   function choose(id: string) {
+    if (id === "wailer") return openWailer();
     if (pending || busy) return;
     if (id === "home") return leave();
     if (id === "arcade") return openArcade();
@@ -115,6 +116,8 @@
               ? "Studio"
               : id === "arcade"
                 ? "Juniper Arcade"
+                : id === "wailer"
+                  ? "Wailer"
                 : id === "north"
                   ? "Lot 01"
                   : "Lot 02"),

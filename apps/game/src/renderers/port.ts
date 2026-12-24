@@ -25,6 +25,7 @@ export const addresses = [
   { id: "south", x: 222, y: -188, height: 30 },
   { id: "station", x: stationX, y: stopY, height: 79 },
   { id: "arcade", x: -48, y: 350, height: 69 },
+  { id: "wailer", x: 140, y: -160, height: 74 },
 ];
 export type Site = (typeof addresses)[number] & {
   label: string;
@@ -36,6 +37,12 @@ export type Site = (typeof addresses)[number] & {
   demand?: number;
   rising?: boolean;
 };
+export function portButtonLabel(
+  site: Pick<Site, "id" | "label" | "owned">,
+): string {
+  if (site.id === "wailer") return "Wailer building — open feed";
+  return site.label + (site.owned ? " · owned" : "");
+}
 export const finishes = {
   mint: "#59cea9",
   sky: "#7ebaf8",
@@ -445,6 +452,57 @@ function architecture(c: CanvasRenderingContext2D, night: boolean) {
     const lit = owned || id === "home";
     const lot = (id === "north" || id === "south") && !plan;
     if (id === "station") return;
+    if (id === "wailer") {
+      ground(-53, -50, 106, 100, "#3c9188");
+      ground(-50, -47, 100, 94, "#9bded2");
+      ground(-46, -44, 92, 86, "#d9f4ea");
+      if (selected || hover) {
+        const p: Point[] = [
+          [-108, 0],
+          [0, -54],
+          [108, 0],
+          [0, 54],
+          [-108, 0],
+        ];
+        line(ink, 7, ...p);
+        line(selected ? "#ffdf4b" : "#fffbee", 4, ...p);
+      }
+      box(-30, 8, 0, 6, 8, 26, "#155f5b", "#56c4b7");
+      box(24, 8, 0, 6, 8, 26, "#155f5b", "#56c4b7");
+      box(-39, 2, 22, 78, 14, 4, "#0f5350", "#7fd9cc");
+      box(-36, 4, 25, 72, 10, 42, "#1c7f78", "#bdf0e4");
+      facing(-33, 14, 63, false, () => {
+        c.fillStyle = "#0c3f3d";
+        c.fillRect(0, 0, 66, 40);
+        c.fillStyle = "#2fa79b";
+        c.fillRect(2, 2, 62, 36);
+        c.beginPath();
+        c.ellipse(25, 16, 17, 8.5, 0, 0, tau);
+        c.fillStyle = "#fdf3cf";
+        c.fill();
+        c.beginPath();
+        c.moveTo(39, 16);
+        c.lineTo(52, 7);
+        c.lineTo(49, 16);
+        c.lineTo(52, 25);
+        c.closePath();
+        c.fill();
+        dot(14, 14, 1.8, "#0d4744");
+        c.strokeStyle = "#f4fffb";
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(21, 7);
+        c.quadraticCurveTo(18, 0, 13, -2);
+        c.moveTo(25, 7);
+        c.quadraticCurveTo(28, 0, 34, -1);
+        c.stroke();
+        c.fillStyle = "#fff6dc";
+        c.textAlign = "center";
+        c.font = "900 9px sans-serif";
+        c.fillText("WAILER", 33, 35, 58);
+      });
+      return;
+    }
     if (id !== "arcade") {
       ground(-53, -50, 106, 100, "#52865b");
       ground(-53, -53, 106, 100, lot ? "#c8b679" : lit ? "#ffcb51" : "#f8d491");

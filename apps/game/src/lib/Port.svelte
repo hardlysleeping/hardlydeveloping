@@ -4,6 +4,7 @@
   import { project, trainAt } from "../renderers/transit.ts";
   import {
     labelShift,
+    portButtonLabel,
     portRenderer,
     type Camera,
     type Site,
@@ -145,7 +146,7 @@
     panX = panY = 0;
   }
   function pick(id: string) {
-    if (dragging || disabled) return;
+    if (dragging || (disabled && id !== "wailer")) return;
     reset();
     hover = "";
     choose(id === selected ? "" : id);
@@ -242,6 +243,7 @@
       {@const [u, v] = project(site.x, site.y)}
       {@const active = site.id === selected}
       {@const arcade = site.id === "arcade"}
+      {@const wailer = site.id === "wailer"}
       {@const job = site.progress !== undefined}
       {@const size = camera.scale}
       {@const screenX = camera.x + u * size}
@@ -252,6 +254,7 @@
         class:active
         class:job
         class:arcade
+        class:wailer
         class:owned={site.owned}
         class:home={site.id === "home"}
         class:lot={!site.owned && ["north", "south"].includes(site.id)}
@@ -264,9 +267,9 @@
           "px"}
         style:height={Math.max(42, (site.height + 46) * size) + "px"}
         style:--offset={Math.max(13, 40 * size) + "px"}
-        aria-label={site.label + (site.owned ? " · owned" : "")}
+        aria-label={portButtonLabel(site)}
         aria-pressed={active}
-        disabled={disabled || (arcade && !unlocked)}
+        disabled={(!wailer && disabled) || (arcade && !unlocked)}
         onpointerenter={(e) => {
           if (e.pointerType === "mouse" && !dragging) hover = site.id;
         }}
@@ -306,6 +309,19 @@
                 d="M5 0h6q4 0 4 4v6q0 2-3 2l2 3h-3l-1-2H6l-1 2H2l2-3q-3 0-3-2V4q0-4 4-4M3 3v4h10V3zm1 6v1h2V9zm6 0v1h2V9z"
               />
             </svg><span>Station</span>
+          {:else if site.id === "wailer"}
+            <svg
+              class="whale-glyph"
+              width="15"
+              height="15"
+              viewBox="0 0 48 48"
+              aria-hidden="true"
+              fill="currentColor"
+            >
+              <path
+                d="M5 27c0-6.6 7.2-11 15.6-11 5 0 9.5 1.4 13.2 4 1.8-2.8 4.6-4.6 8.2-5.2-.9 2.7-.8 5 .4 7.2-2.9.2-5.2 1.2-7.2 3.2-1.9 5.7-6.8 9.3-14.2 9.3C10.2 34.5 5 32.4 5 27Z"
+              />
+            </svg><span>Wailer</span>
           {:else}<span>{arcade ? "Arcade" : site.label}</span>{/if}
           {#if site.demand !== undefined && !job}
             <b class:hot={site.demand >= 120}>
@@ -572,6 +588,16 @@
   }
   .arcade:disabled .name {
     display: none;
+  }
+  .wailer .name {
+    background: #176e69;
+    color: #f3fff8;
+  }
+  .wailer .whale-glyph {
+    color: #ffe9a8;
+  }
+  .wailer .name span {
+    max-width: 105px;
   }
   .lot .name {
     background: #fff0c8;
