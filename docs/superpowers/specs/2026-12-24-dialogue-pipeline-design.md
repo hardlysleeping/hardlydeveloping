@@ -1,7 +1,7 @@
 # HardlyDeveloping dialogue pipeline + Wailer feed — design
 
 - Date: 2026-12-24
-- Status: approved; implementation plan at `docs/superpowers/plans/2026-12-24-dialogue-pipeline.md`
+- Status: implemented (HS-135); implementation plan at `docs/superpowers/plans/2026-12-24-dialogue-pipeline.md`
 - Size: project (new core model, gateway route, UI surfaces, city building)
 - Ticket: new card after HS-134 (proposal: HS-135)
 

@@ -2334,5 +2334,21 @@
     "status": "Backlog",
     "starter": "Planned",
     "order": 134
+  },
+  {
+    "id": "HS-135",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Game loop",
+    "title": "Add studio dialogue pipeline, bubbles, chat and Wailer feed",
+    "depends": [
+      "HS-133"
+    ],
+    "work": "Add one-request dialogue beats for staff and clients with ordered speakers, plain text and timing, click-to-chat, stage bubbles and world chatter, plus the Wailer parody social feed with its own Port Juniper building and UI toggle.",
+    "accept": "One guarded /api/dialogue request per beat returns validated lines that play without another AI pass; provider and offline local fallback cover requirements, review, delivery, release and chat; bubbles, dock, Wailer panel and city landmark pass the desktop/phone/offline browser journey with focus return, plain-text rendering and no overflow or secret leakage.",
+    "area": "packages/core + apps/gateway + apps/game",
+    "status": "Done",
+    "starter": "Shipped",
+    "order": 135
   }
 ]
