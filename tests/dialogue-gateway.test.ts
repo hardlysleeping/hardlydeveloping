@@ -250,8 +250,9 @@ test("dialogue provider call and response parser follow the provider contract", 
   assert.equal(direct.init.method, "POST");
   assert.equal(direct.init.redirect, "error");
   assert.equal(direct.init.signal, signal);
-  assert.equal(direct.init.headers["Authorization"], "Bearer test-key");
-  assert.equal(direct.init.headers["Content-Type"], "application/json");
+  const directHeaders = direct.init.headers as Record<string, string>;
+  assert.equal(directHeaders["Authorization"], "Bearer test-key");
+  assert.equal(directHeaders["Content-Type"], "application/json");
   const directBody = JSON.parse(String(direct.init.body));
   assert.equal(directBody.model, "deepseek-flash");
   assert.equal(directBody.max_tokens, 480);

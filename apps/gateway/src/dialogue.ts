@@ -22,28 +22,26 @@ export function buildDialogueProviderCall(
   model: string,
   signal: AbortSignal,
 ): Readonly<{ url: string; init: RequestInit }> {
-  return Object.freeze({
-    url: endpoint,
-    init: {
-      method: "POST",
-      redirect: "error",
-      signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: "Bearer " + key,
-      },
-      body: JSON.stringify({
-        model,
-        max_tokens: 480,
-        ...(!harness ? { thinking: { type: "disabled" } } : {}),
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: DIALOGUE_SYSTEM_PROMPT },
-          { role: "user", content: JSON.stringify(request) },
-        ],
-      }),
+  const init: RequestInit = {
+    method: "POST",
+    redirect: "error",
+    signal,
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + key,
     },
-  });
+    body: JSON.stringify({
+      model,
+      max_tokens: 480,
+      ...(!harness ? { thinking: { type: "disabled" } } : {}),
+      response_format: { type: "json_object" },
+      messages: [
+        { role: "system", content: DIALOGUE_SYSTEM_PROMPT },
+        { role: "user", content: JSON.stringify(request) },
+      ],
+    }),
+  };
+  return Object.freeze({ url: endpoint, init });
 }
 
 export function parseDialogueProviderResponse(

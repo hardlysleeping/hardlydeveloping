@@ -66,7 +66,7 @@ export function playServer(
   key = "",
   send: typeof fetch = fetch,
   harnessEndpoint?: string,
-  sessionValue = randomUUID(),
+  sessionValue: string = randomUUID(),
   now = Date.now,
 ) {
   const session = sessionValue;
