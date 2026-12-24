@@ -556,3 +556,666 @@ export function timelineSchedule(
   }
   return Object.freeze(schedule);
 }
+
+// ---- Cast, facts, request building and local fallbacks ----
+
+import { staffRoster } from "./staff.ts";
+import { FICTIONAL_CRITICS, receptions } from "./reception.ts";
+import {
+  activeProject,
+  currentProject,
+  findProject,
+  type StudioProject,
+  type StudioState,
+} from "./studio.ts";
+
+export type DialogueBeat = Readonly<{
+  key: string;
+  kind: DialogueKind;
+  trigger: DialogueTrigger;
+  projectId: string | null;
+  targetId?: string;
+  playerLine?: string;
+}>;
+
+export type DialogueChatTarget = Readonly<{
+  id: string;
+  name: string;
+  role: string;
+  projectId: string | null;
+}>;
+
+const CLEAN_CONTROLS = /[\u0000-\u001f\u007f]+/g;
+const MAX_PERSONA_TRIMMED = 80;
+
+function cleanLine(value: unknown, maxLength: number): string {
+  if (typeof value !== "string") return "";
+  return value
+    .replace(CLEAN_CONTROLS, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, maxLength)
+    .trimEnd();
+}
+
+function requiredLine(value: unknown, fallback: string, maxLength = MAX_TEXT): string {
+  return cleanLine(value, maxLength) || fallback;
+}
+
+function cleanList(value: unknown, maxItems: number): string[] {
+  if (!Array.isArray(value)) return [];
+  const items: string[] = [];
+  for (const raw of value) {
+    const item = cleanLine(raw, MAX_TEXT);
+    if (item) items.push(item);
+    if (items.length >= maxItems) break;
+  }
+  return items;
+}
+
+const STAFF_PERSONA: Readonly<Record<string, string>> = Object.freeze({
+  stf_founder:
+    "Calm generalist who keeps handover clear and the team steady under deadlines.",
+  dev: "Focused builder with clean estimates and steady, testable commits.",
+  qa: "Careful tester who checks rough edges and names exact steps to reproduce.",
+  lead: "Practical producer who protects the schedule and keeps scope honest.",
+});
+
+const STAFF_HANDLE: Readonly<Record<string, string>> = Object.freeze({
+  stf_founder: "avery_chen",
+  dev: "noor_vega",
+  qa: "kit_ellis",
+  lead: "rei_park",
+});
+
+function staffMember(person: { id: string; name: string; role: string }): DialogueCastMember {
+  const id = person.id;
+  const persona =
+    STAFF_PERSONA[id] ??
+    "Studio teammate who cares about clear handover and steady work.";
+  return {
+    id,
+    name: cleanLine(person.name, MAX_TEXT) || "Studio teammate",
+    handle: STAFF_HANDLE[id] ?? "studio_teammate",
+    role: cleanLine(person.role, MAX_TEXT) || "Studio",
+    persona,
+    channels: ["bubble", "world"],
+  };
+}
+
+const TOWN_PERSONA: readonly string[] = Object.freeze([
+  "Reviews town launches closely and says what actually shipped.",
+  "Skeptical critic who still gives careful work its due.",
+  "Late-night critic watching small studios and plucky bets.",
+  "Booth regular who likes a confident first impression.",
+  "Follows town launches over coffee and tells the neighbours.",
+  "Hears every commuter's take on the town's newest releases.",
+]);
+
+const TOWN_IDS = [
+  "mara_quill",
+  "ivo_glass",
+  "noor_okafor",
+  "anders_pike",
+  "june_harbor",
+  "theo_moss",
+] as const;
+
+function townCast(): DialogueCastMember[] {
+  const cast: DialogueCastMember[] = FICTIONAL_CRITICS.map((critic, index) => {
+    const [name, publication] = critic.split(" · ");
+    const id = TOWN_IDS[index];
+    return {
+      id,
+      name,
+      handle: id,
+      role: `Critic · ${publication}`,
+      persona: TOWN_PERSONA[index],
+      channels: ["wailer"],
+    };
+  });
+  cast.push(
+    {
+      id: "june_harbor",
+      name: "June Harbor",
+      handle: "june_harbor",
+      role: "Port Juniper regular",
+      persona: TOWN_PERSONA[4],
+      channels: ["wailer"],
+    },
+    {
+      id: "theo_moss",
+      name: "Theo Moss",
+      handle: "theo_moss",
+      role: "Station kiosk owner",
+      persona: TOWN_PERSONA[5],
+      channels: ["wailer"],
+    },
+  );
+  return cast;
+}
+
+function clientMember(project: StudioProject): DialogueCastMember {
+  const name = requiredLine(project.clientName, "Client");
+  const slug = name
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 11)
+    .replace(/_+$/g, "");
+  const candidate = slug.length >= 2 ? `client_${slug}` : "client";
+  const handle = /^[a-z0-9_]{2,18}$/.test(candidate) ? candidate : "client";
+  return {
+    id: "client",
+    name,
+    handle,
+    role: requiredLine(project.clientPriority, "Client"),
+    persona: "Cares about the brief, the finish and a clear handover.",
+    channels: ["bubble", "world"],
+  };
+}
+
+function clientProject(state: StudioState): StudioProject | null {
+  const active = activeProject(state);
+  if (active && !active.original) return active;
+  return (
+    state.projects.findLast(
+      (project) => project.status === "delivered" && !project.original,
+    ) ??
+    state.projects.findLast((project) => !project.original) ??
+    null
+  );
+}
+
+export function dialogueCast(
+  state: StudioState,
+  trigger: DialogueTrigger,
+  project: StudioProject | null,
+  targetId?: string,
+): readonly DialogueCastMember[] {
+  if (trigger === "release") return deepFreeze(townCast());
+  const roster = staffRoster(state);
+  if (trigger === "chat") {
+    if (typeof targetId !== "string" || !targetId)
+      throw Error("chat requests require a targetId");
+    if (targetId === "client") {
+      if (!project || project.original)
+        throw Error("client chat requires a client project");
+      const target = clientMember(project);
+      const bystander = project.specialist
+        ? roster.find((person) => person.id === project.specialist)
+        : roster[0];
+      return deepFreeze(
+        bystander && bystander.id !== "client"
+          ? [target, staffMember(bystander)]
+          : [target],
+      );
+    }
+    const index = roster.findIndex((person) => person.id === targetId);
+    if (index < 0) throw Error("chat target is not on the roster");
+    const target = staffMember(roster[index]);
+    const next = roster.slice(index + 1).find((person) => person.specialist);
+    return deepFreeze(next ? [target, staffMember(next)] : [target]);
+  }
+  const cast = roster.map(staffMember);
+  if (project && !project.original) cast.push(clientMember(project));
+  return deepFreeze(cast);
+}
+
+export function dialogueChatTargets(
+  state: StudioState,
+): readonly DialogueChatTarget[] {
+  const targets: DialogueChatTarget[] = staffRoster(state).map((person) =>
+    deepFreeze({
+      id: person.id,
+      name: cleanLine(person.name, MAX_TEXT) || "Studio teammate",
+      role: cleanLine(person.role, MAX_TEXT) || "Studio",
+      projectId: null,
+    }),
+  );
+  const project = clientProject(state);
+  if (project) {
+    targets.push(
+      deepFreeze({
+        id: "client",
+        name: requiredLine(project.clientName, "Client"),
+        role: requiredLine(project.clientPriority, "Client"),
+        projectId: project.id,
+      }),
+    );
+  }
+  return deepFreeze(targets);
+}
+
+export function chatBeat(
+  id: string,
+  target: DialogueChatTarget,
+  playerLine: string,
+): DialogueBeat {
+  return deepFreeze({
+    key: `chat:${id}`,
+    kind: "chat",
+    trigger: "chat",
+    projectId: target.projectId,
+    targetId: target.id,
+    playerLine,
+  });
+}
+
+type MutableProjectFacts = {
+  title: string;
+  kind: string;
+  client: string;
+  need: string;
+  constraints: string[];
+  requiredFeatures: string[];
+  deadlineDay: number;
+  remainingWorkPoints: number;
+  qualityPercent: number;
+  staff: string[];
+};
+
+type MutableReceptionFacts = {
+  outcome: DialogueOutcome;
+  score: number | null;
+  clientReply: string;
+  failedChecks: string[];
+};
+
+type MutableFacts = {
+  day: number;
+  week: number;
+  original?: true;
+  title?: string;
+  project?: MutableProjectFacts;
+  reception?: MutableReceptionFacts;
+};
+
+function safeInt(value: unknown, fallback: number, min = 0, max = Number.MAX_SAFE_INTEGER): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function projectFacts(state: StudioState, project: StudioProject): MutableProjectFacts {
+  const staff = staffRoster(state).map((person) =>
+    requiredLine(person.name, "Studio teammate"),
+  );
+  return {
+    title: requiredLine(project.title, "Untitled project"),
+    kind: requiredLine(project.kind, "project"),
+    client: requiredLine(project.clientName, "Client"),
+    need: requiredLine(project.need, "The agreed project brief."),
+    constraints: cleanList(project.constraints, MAX_FACT_LIST),
+    requiredFeatures: cleanList(
+      (project.requiredFeatures ?? []).slice(0, MAX_FACT_LIST).map((feature) =>
+        requiredLine(feature.title, "Feature"),
+      ),
+      MAX_FACT_LIST,
+    ),
+    deadlineDay: safeInt(project.deadlineDay, 1, 1),
+    remainingWorkPoints: safeInt(project.remainingWorkPoints, 0, 0),
+    qualityPercent: safeInt(Math.round((project.qualityBps ?? 0) / 100), 0, 0, 100),
+    staff: cleanList(staff, MAX_CAST),
+  };
+}
+
+function receptionFacts(state: StudioState, project: StudioProject): MutableReceptionFacts | null {
+  if (project.status !== "delivered" || project.original) return null;
+  const reception = receptions(state).find((item) => item.projectId === project.id);
+  if (!reception) return null;
+  return {
+    outcome: reception.outcome,
+    score:
+      reception.score === null
+        ? null
+        : safeInt(reception.score, 0, 0, 100),
+    clientReply: requiredLine(reception.clientReply, "Thank you for the delivery."),
+    failedChecks: cleanList(reception.failedChecks, MAX_FACT_LIST),
+  };
+}
+
+function mutableFacts(state: StudioState, project: StudioProject | null, includeProject: boolean): MutableFacts {
+  const facts: MutableFacts = {
+    day: safeInt(state.day, 1, 1),
+    week: safeInt(state.week, 1, 1),
+  };
+  if (!includeProject || !project) return facts;
+  facts.project = projectFacts(state, project);
+  const reception = receptionFacts(state, project);
+  if (reception) facts.reception = reception;
+  return facts;
+}
+
+function buildFactsPayload(facts: MutableFacts): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
+    day: facts.day,
+    week: facts.week,
+  };
+  if (facts.original) payload.original = true;
+  if (facts.title !== undefined) payload.title = facts.title;
+  if (facts.project) {
+    payload.project = {
+      title: facts.project.title,
+      kind: facts.project.kind,
+      client: facts.project.client,
+      need: facts.project.need,
+      constraints: [...facts.project.constraints],
+      requiredFeatures: [...facts.project.requiredFeatures],
+      deadlineDay: facts.project.deadlineDay,
+      remainingWorkPoints: facts.project.remainingWorkPoints,
+      qualityPercent: facts.project.qualityPercent,
+      staff: [...facts.project.staff],
+    };
+  }
+  if (facts.reception) {
+    payload.reception = {
+      outcome: facts.reception.outcome,
+      score: facts.reception.score,
+      clientReply: facts.reception.clientReply,
+      failedChecks: [...facts.reception.failedChecks],
+    };
+  }
+  return payload;
+}
+
+export function buildDialogueRequest(
+  state: StudioState,
+  beat: DialogueBeat,
+  input: Readonly<{ id: string; recent?: readonly DialogueRecentLine[] }>,
+): DialogueRequest {
+  const trigger = beat.trigger;
+  const kind = beat.kind;
+  const project = beat.projectId
+    ? findProject(state, beat.projectId)
+    : currentProject(state);
+  const castSource =
+    kind === "social" || trigger === "release"
+      ? deepFreeze(townCast())
+      : dialogueCast(state, trigger, project, trigger === "chat" ? beat.targetId : undefined);
+  const castList: Array<{
+    id: string;
+    name: string;
+    handle: string;
+    role: string;
+    persona: string;
+    channels: DialogueChannel[];
+  }> = castSource.map((member) => ({
+    id: member.id,
+    name: member.name,
+    handle: member.handle,
+    role: member.role,
+    persona: member.persona,
+    channels: [...member.channels],
+  }));
+
+  const facts: MutableFacts =
+    kind === "social" || trigger === "release"
+      ? project && (project.original || project.path === "original")
+        ? {
+            day: safeInt(state.day, 1, 1),
+            week: safeInt(state.week, 1, 1),
+            original: true,
+            title: requiredLine(project.title, "Arcade launch"),
+          }
+        : mutableFacts(state, project, true)
+      : mutableFacts(state, project, true);
+
+  const castIds = new Set(castList.map((member) => member.id));
+  const recentList: Array<{ speaker: string; text: string }> = [];
+  if (input.recent) {
+    for (const item of input.recent) {
+      if (!castIds.has(item.speaker)) continue;
+      const text = cleanLine(item.text, MAX_TEXT);
+      if (!text) continue;
+      recentList.push({ speaker: item.speaker, text });
+    }
+  }
+  let recent = recentList.slice(-MAX_RECENT);
+
+  let targetId: string | undefined;
+  let playerLine: string | undefined;
+  if (kind === "chat") {
+    if (typeof beat.targetId !== "string" || !castIds.has(beat.targetId))
+      throw Error("chat targetId must be present in the request cast");
+    const parsed = parseChatInput(beat.playerLine);
+    if (parsed === null) throw Error("playerLine must be a one-line message of 1..240 characters");
+    targetId = beat.targetId;
+    playerLine = parsed;
+  }
+
+  const candidate = () => ({
+    id: input.id,
+    kind,
+    trigger,
+    cast: castList.map((member) => ({
+      ...member,
+      channels: [...member.channels],
+    })),
+    facts: buildFactsPayload(facts),
+    ...(recent.length > 0
+      ? { recent: recent.map((line) => ({ ...line })) }
+      : {}),
+    ...(kind === "chat" ? { targetId, playerLine } : {}),
+  });
+  const overLimit = (): boolean => {
+    const raw = candidate();
+    return (
+      utf8ByteLength(JSON.stringify(raw)) > MAX_REQUEST_BYTES ||
+      utf8ByteLength(JSON.stringify(raw.facts)) > MAX_FACTS_JSON
+    );
+  };
+
+  // Deterministic trim order: oldest recent lines, personas to 80, list caps,
+  // then need/clientReply shortening only if still over.
+  while (overLimit() && recent.length > 0) recent.shift();
+  if (overLimit()) {
+    for (const member of castList) {
+      if (member.persona.length > MAX_PERSONA_TRIMMED) {
+        member.persona =
+          member.persona.slice(0, MAX_PERSONA_TRIMMED).trimEnd() ||
+          member.persona.slice(0, 1);
+      }
+    }
+  }
+  if (overLimit() && facts.project) {
+    for (const cap of [2, 1, 0]) {
+      facts.project.constraints = facts.project.constraints.slice(0, cap);
+      facts.project.requiredFeatures = facts.project.requiredFeatures.slice(0, cap);
+      if (!overLimit()) break;
+    }
+  }
+  while (overLimit()) {
+    let shortened = false;
+    if (facts.project && facts.project.need.length > 1) {
+      facts.project.need = shortenText(facts.project.need);
+      shortened = true;
+    }
+    if (facts.reception && facts.reception.clientReply.length > 1) {
+      facts.reception.clientReply = shortenText(facts.reception.clientReply);
+      shortened = true;
+    }
+    if (!shortened) break;
+  }
+  if (overLimit()) {
+    // Emergency clamp for pathological state values; keeps the contract legal.
+    if (facts.title !== undefined) facts.title = cleanLine(facts.title, 60) || "Launch";
+    if (facts.project) {
+      facts.project.title = cleanLine(facts.project.title, 60) || "Project";
+      facts.project.kind = cleanLine(facts.project.kind, 40) || "project";
+      facts.project.client = cleanLine(facts.project.client, 60) || "Client";
+      facts.project.staff = facts.project.staff.slice(0, 2).map(
+        (name) => cleanLine(name, 40) || "Studio teammate",
+      );
+      facts.project.need = cleanLine(facts.project.need, 60) || "The brief.";
+      facts.project.constraints = facts.project.constraints.map(
+        (item) => cleanLine(item, 60) || "Keep it clear",
+      );
+      facts.project.requiredFeatures = facts.project.requiredFeatures.map(
+        (item) => cleanLine(item, 60) || "Core feature",
+      );
+    }
+    if (facts.reception) {
+      facts.reception.clientReply = cleanLine(facts.reception.clientReply, 60) || "Thanks.";
+      facts.reception.failedChecks = facts.reception.failedChecks.map(
+        (item) => cleanLine(item, 60) || "Check",
+      );
+    }
+    for (const member of castList) {
+      member.name = cleanLine(member.name, 60) || "Speaker";
+      member.role = cleanLine(member.role, 40) || "Studio";
+      member.persona = cleanLine(member.persona, 40) || "Studio voice.";
+    }
+  }
+  return parseDialogueRequest(candidate());
+}
+
+function shortenText(value: string): string {
+  const length = Math.max(1, Math.floor(value.length / 2));
+  const trimmed = value.slice(0, length).trimEnd();
+  return trimmed || value.slice(0, 1);
+}
+
+function channelFor(member: DialogueCastMember, preferred: DialogueChannel): DialogueChannel {
+  if (member.channels.includes(preferred)) return preferred;
+  const fallback = preferred === "bubble" ? "world" : "bubble";
+  if (member.channels.includes(fallback)) return fallback;
+  return member.channels[0];
+}
+
+function shortTitle(facts: DialogueFacts): string {
+  const raw = requiredLine(facts.title ?? facts.project?.title, "the new project");
+  return raw.length > 52 ? raw.slice(0, 49).trimEnd() + "..." : raw;
+}
+
+function shortNeed(facts: DialogueFacts): string {
+  const raw = cleanLine(facts.project?.need, 72);
+  return raw.length > 48 ? raw.slice(0, 45).trimEnd() + "..." : raw || "the brief";
+}
+
+export function fallbackDialogue(request: DialogueRequest): readonly DialogueLine[] {
+  const cast = request.cast;
+  if (cast.length === 0) throw Error("request cast must not be empty");
+  const title = shortTitle(request.facts);
+  const client = requiredLine(request.facts.project?.client, "the client");
+  const lines: DialogueLine[] = [];
+
+  if (request.kind === "social") {
+    const outcome = request.facts.reception?.outcome ?? null;
+    const texts: Record<"hit" | "solid" | "miss" | "neutral", string[]> = {
+      hit: [
+        `${title} just launched and the finish is genuinely sharp. Port Juniper noticed.`,
+        `I went in skeptical, but ${title} earns its polish. Credit where it is due.`,
+        `Two coffees and one more look at ${title}. This town needed that one.`,
+      ],
+      solid: [
+        `${title} is out. Steady work with a few edges still showing.`,
+        `Not a headline grabber, but ${title} does the basics right.`,
+        `I would call ${title} a sensible launch. Worth a look around town.`,
+      ],
+      miss: [
+        `${title} launched rough. The finish does not match the pitch yet.`,
+        `I wanted ${title} to land. Too many loose ends this time.`,
+        `Rough launch for ${title}. Next release needs a tighter handover.`,
+      ],
+      neutral: [
+        `Port Juniper has a new arcade game: ${title}. Curious how it plays.`,
+        `Spotted ${title} at the Arcade. A local studio release is worth a look.`,
+        `Anyone tried ${title} yet? I like that the studio bets on its own idea.`,
+      ],
+    };
+    const chosen = texts[outcome ?? "neutral"];
+    const gaps = [0, 500, 900];
+    const count = Math.min(3, Math.max(2, cast.length));
+    for (let index = 0; index < count; index += 1) {
+      const member = cast[index % cast.length];
+      lines.push({
+        speaker: member.id,
+        text: cleanLine(chosen[index], MAX_TEXT),
+        afterMs: gaps[index] ?? 0,
+        channel: "wailer",
+      });
+    }
+    return parseDialogueResponse({ lines }, cast, request.kind);
+  }
+
+  if (request.kind === "chat") {
+    const target =
+      cast.find((member) => member.id === request.targetId) ?? cast[0];
+    const targetLine =
+      request.facts.project || request.facts.title
+        ? `Thanks for checking in. ${title} is still my focus, and I will flag anything that changes.`
+        : `Thanks for checking in. I am keeping an eye on the studio and will let you know.`;
+    lines.push({
+      speaker: target.id,
+      text: cleanLine(targetLine, MAX_TEXT),
+      afterMs: 0,
+      channel: channelFor(target, "bubble"),
+    });
+    const bystander = cast.find((member) => member.id !== target.id);
+    if (bystander) {
+      lines.push({
+        speaker: bystander.id,
+        text: cleanLine(
+          `${target.name} has the details. I am listening in on ${title} too.`,
+          MAX_TEXT,
+        ),
+        afterMs: 700,
+        channel: channelFor(bystander, "world"),
+      });
+    }
+    return parseDialogueResponse({ lines }, cast, request.kind, request.targetId);
+  }
+
+  const first = cast[0];
+  const second =
+    cast.find((member) => member.id === "client" && member.id !== first.id) ??
+    cast.find((member) => member.id !== first.id) ??
+    null;
+  const outcome = request.facts.reception?.outcome ?? null;
+  let firstText: string;
+  let secondText: string;
+  if (request.trigger === "requirements") {
+    firstText = `${title} brief is in. I have the priorities and the deadline in view.`;
+    secondText = `Good. Keep ${shortNeed(request.facts)} front and centre.`;
+  } else if (request.trigger === "review") {
+    firstText = `The ${title} build is ready for review.`;
+    secondText = `I checked the rough edges. Tell me what you want tightened.`;
+  } else if (request.trigger === "delivery") {
+    if (outcome === "hit") {
+      firstText = `The ${title} handover landed cleanly. ${client} is pleased.`;
+      secondText =
+        cleanLine(request.facts.reception?.clientReply, MAX_TEXT) ||
+        `Thanks. That is exactly what we briefed.`;
+    } else if (outcome === "miss") {
+      firstText = `The ${title} handover is in, and ${client}'s notes are sharp.`;
+      secondText =
+        cleanLine(request.facts.reception?.clientReply, MAX_TEXT) ||
+        `This is not what we agreed, and the delay hurts.`;
+    } else {
+      firstText = `The ${title} handover is in. ${client} sees a steady result.`;
+      secondText =
+        cleanLine(request.facts.reception?.clientReply, MAX_TEXT) ||
+        `It works. A few things we could sharpen next time.`;
+    }
+  } else {
+    firstText = `We are moving on ${title} now.`;
+    secondText = `Keep ${shortNeed(request.facts)} in view as we go.`;
+  }
+  lines.push({
+    speaker: first.id,
+    text: cleanLine(firstText, MAX_TEXT),
+    afterMs: 0,
+    channel: channelFor(first, "bubble"),
+  });
+  if (second) {
+    lines.push({
+      speaker: second.id,
+      text: cleanLine(secondText, MAX_TEXT),
+      afterMs: 600,
+      channel: channelFor(second, "world"),
+    });
+  }
+  return parseDialogueResponse({ lines }, cast, request.kind);
+}

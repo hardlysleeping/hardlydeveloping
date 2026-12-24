@@ -1,5 +1,23 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { studioOffers } from "../extensions/base/offers.ts";
+import { arcadeOffer } from "../packages/core/src/arcade.ts";
+import {
+  activeProject,
+  newStudio,
+  reduceStudio,
+  studioSnapshot,
+  type StudioAction,
+  type StudioOffer,
+  type StudioState,
+} from "../packages/core/src/studio.ts";
+import { FICTIONAL_CRITICS, receptions } from "../packages/core/src/reception.ts";
+import {
+  artifactInput,
+  artifactVersionInput,
+  checkStarterFiles,
+  starterForOffer,
+} from "../packages/artifacts/src/index.ts";
 import {
   MAX_AFTER_MS,
   MAX_CAST,
@@ -11,11 +29,18 @@ import {
   MAX_SOCIAL_POSTS,
   MAX_TEXT,
   MAX_TIMELINE_MS,
+  buildDialogueRequest,
+  chatBeat,
+  dialogueCast,
+  dialogueChatTargets,
+  fallbackDialogue,
   parseChatInput,
   parseDialogueRequest,
   parseDialogueResponse,
   timelineSchedule,
+  type DialogueBeat,
   type DialogueCastMember,
+  type DialogueRequest,
 } from "../packages/core/src/dialogue.ts";
 
 const founder: DialogueCastMember = {
@@ -571,4 +596,670 @@ test("timelineSchedule accumulates gaps as start offsets", () => {
     [0, 600, 850],
   );
   assert.deepEqual(timelineSchedule([]), []);
+});
+
+// ---- Task 2: cast, facts, builder, chat targets, fallback ----
+
+const catalog = studioOffers();
+const cafeOffer = catalog.find((offer) => offer.briefId === "base.cafe")!;
+
+function beatStep(state: StudioState, action: StudioAction): StudioState {
+  const result = reduceStudio(state, action, catalog);
+  if (!result.ok) throw Error(result.error.message);
+  return result.state;
+}
+
+function attachFor(offer: StudioOffer, projectId: string): StudioAction {
+  const files = starterForOffer(offer);
+  const checks = checkStarterFiles(files, offer.tests);
+  const safeId = offer.briefId.replace(/[^a-zA-Z0-9]+/g, "-");
+  const artifactId = "art_" + safeId;
+  const versionId = "ver_" + safeId + "-1";
+  const version = artifactVersionInput({
+    id: versionId,
+    artifactId,
+    files,
+    provenance: {
+      source: "starter",
+      recipeId: offer.briefId,
+      recipeVersion: "1.0.0",
+      packVersions: { base: "1.0.0" },
+      model: null,
+      jobId: null,
+    },
+    evidenceRefs: offer.tests,
+  });
+  artifactInput({
+    id: artifactId,
+    title: offer.title,
+    profile: offer.kind,
+    createdAtDay: 1,
+    ownerSaveId: "save_main",
+  });
+  return {
+    type: "attach_artifact",
+    projectId,
+    artifactId,
+    versionId,
+    digest: version.digest,
+    checks,
+  };
+}
+
+function deliverOffer(
+  state: StudioState,
+  offer: StudioOffer,
+  lateDays = 0,
+): StudioState {
+  let next = beatStep(state, {
+    type: "accept_contract",
+    briefId: offer.briefId,
+    optionalFeatureIds: [],
+  });
+  let project = activeProject(next)!;
+  let guard = 0;
+  while (project.status === "developing" && guard++ < 60) {
+    next = beatStep(next, { type: "advance_day" });
+    project = activeProject(next)!;
+  }
+  assert.equal(project.status, "review");
+  next = beatStep(next, attachFor(offer, project.id));
+  next = beatStep(next, { type: "approve_review", projectId: project.id });
+  project = activeProject(next)!;
+  if (lateDays) {
+    while (next.day <= project.deadlineDay + lateDays) {
+      next = beatStep(next, { type: "advance_day" });
+      project = activeProject(next)!;
+    }
+  }
+  return beatStep(next, {
+    type: "deliver",
+    projectId: project.id,
+    versionId: project.approvedVersionId!,
+  });
+}
+
+function shipOffer(
+  state: StudioState,
+  offer: StudioOffer,
+  originalTitle?: string,
+): StudioState {
+  let next = beatStep(state, {
+    type: "accept_contract",
+    briefId: offer.briefId,
+    ...(originalTitle ? { originalTitle } : {}),
+  });
+  const projectId = activeProject(next)!.id;
+  next = beatStep(next, { type: "advance_day" });
+  let guard = 0;
+  while (activeProject(next)?.status === "developing" && guard++ < 60)
+    next = beatStep(next, { type: "advance_day" });
+  const project = activeProject(next)!;
+  const files = starterForOffer({
+    ...offer,
+    requiredFeatures: project.requiredFeatures,
+    optionalFeatures: [],
+  });
+  const checks = checkStarterFiles(files, project.requiredTestIds);
+  assert.ok(checks.every((check) => check.result === "pass"));
+  const versionId = "ver_job" + next.nextId;
+  next = beatStep(next, {
+    type: "attach_artifact",
+    artifactId: "art_job" + next.nextId,
+    versionId,
+    projectId,
+    digest: "a".repeat(64),
+    checks,
+  });
+  next = beatStep(next, { type: "approve_review", projectId });
+  return beatStep(next, { type: "deliver", projectId, versionId });
+}
+
+function acceptedCafe(state = newStudio(42)): StudioState {
+  return beatStep(state, {
+    type: "accept_contract",
+    briefId: cafeOffer.briefId,
+    optionalFeatureIds: [],
+  });
+}
+
+function deliveredCafe(): StudioState {
+  return deliverOffer(newStudio(42), cafeOffer);
+}
+
+const jobId = (n: number) =>
+  `job_${String(n).padStart(8, "0")}-1111-4111-8111-111111111111`;
+
+test("buildDialogueRequest builds the requirements cast and real project facts", () => {
+  let state = deliveredCafe();
+  state = beatStep(state, {
+    type: "recruit",
+    specialist: "dev",
+    level: 1,
+  });
+  const nextOffer = catalog.find((offer) => offer.briefId === "base.tasks")!;
+  state = beatStep(state, {
+    type: "accept_contract",
+    briefId: nextOffer.briefId,
+    optionalFeatureIds: [],
+  });
+  const project = activeProject(state)!;
+  const before = studioSnapshot(state);
+  const beat: DialogueBeat = {
+    key: "requirements:" + project.id,
+    kind: "beat",
+    trigger: "requirements",
+    projectId: project.id,
+  };
+  const request = buildDialogueRequest(state, beat, { id: jobId(1) });
+  assert.equal(studioSnapshot(state), before);
+  assert.deepEqual(parseDialogueRequest(request), request);
+
+  assert.equal(request.kind, "beat");
+  assert.equal(request.trigger, "requirements");
+  assert.deepEqual(
+    request.cast.map((member) => member.id),
+    ["stf_founder", "dev", "client"],
+  );
+  for (const member of request.cast) {
+    assert.match(member.handle, /^[a-z0-9_]{2,18}$/);
+    assert.ok(member.persona.length > 0 && member.persona.length <= MAX_PERSONA);
+    assert.deepEqual(member.channels, ["bubble", "world"]);
+  }
+  assert.equal(request.cast[0].name, "Avery Chen");
+  assert.equal(request.cast[0].handle, "avery_chen");
+  assert.equal(request.cast[1].name, "Noor Vega");
+  assert.equal(request.cast[1].handle, "noor_vega");
+  const clientMember = request.cast.find((member) => member.id === "client")!;
+  assert.equal(clientMember.name, project.clientName);
+  assert.equal(clientMember.role, project.clientPriority);
+  assert.match(clientMember.handle, /^client_[a-z0-9_]{2,}$/);
+
+  const facts = request.facts;
+  assert.equal(facts.day, state.day);
+  assert.equal(facts.week, state.week);
+  assert.equal(facts.original, undefined);
+  assert.equal(facts.reception, undefined);
+  assert.deepEqual(Object.keys(request).sort(), [
+    "cast",
+    "facts",
+    "id",
+    "kind",
+    "trigger",
+  ]);
+  assert.ok(request.cast.every(
+    (member) =>
+      Object.keys(member).sort().join(",") ===
+      "channels,handle,id,name,persona,role",
+  ));
+  assert.ok(!JSON.stringify(request).includes("specialist"));
+  assert.ok(!JSON.stringify(request).includes("clientPriority"));
+  assert.ok(!JSON.stringify(request).includes("apiKey"));
+  const pf = facts.project!;
+  assert.deepEqual(Object.keys(pf).sort(), [
+    "client",
+    "constraints",
+    "deadlineDay",
+    "kind",
+    "need",
+    "qualityPercent",
+    "remainingWorkPoints",
+    "requiredFeatures",
+    "staff",
+    "title",
+  ]);
+  assert.equal(pf.title, project.title);
+  assert.equal(pf.kind, project.kind);
+  assert.equal(pf.client, project.clientName);
+  assert.equal(pf.need, project.need);
+  assert.deepEqual(pf.constraints, project.constraints);
+  assert.deepEqual(
+    pf.requiredFeatures,
+    project.requiredFeatures.map((feature) => feature.title),
+  );
+  assert.equal(pf.deadlineDay, project.deadlineDay);
+  assert.equal(pf.remainingWorkPoints, project.remainingWorkPoints);
+  assert.equal(pf.qualityPercent, Math.round(project.qualityBps / 100));
+  assert.deepEqual(pf.staff, ["Avery Chen", "Noor Vega"]);
+});
+
+test("original Arcade releases use the six town voices and neutral original facts", () => {
+  let state = newStudio(42);
+  for (const offer of catalog) state = shipOffer(state, offer);
+  const arcade = arcadeOffer(state, catalog, "puzzle");
+  state = shipOffer(state, arcade, "Logic Pond");
+  const project = state.projects.at(-1)!;
+  assert.equal(project.path, "original");
+  assert.equal(project.status, "delivered");
+  const beat: DialogueBeat = {
+    key: "release:" + project.id,
+    kind: "social",
+    trigger: "release",
+    projectId: project.id,
+  };
+  const before = studioSnapshot(state);
+  const request = buildDialogueRequest(state, beat, { id: jobId(2) });
+  assert.equal(studioSnapshot(state), before);
+  assert.equal(request.kind, "social");
+  assert.equal(request.cast.length, 6);
+  assert.deepEqual(
+    request.cast.map((member) => member.id),
+    [
+      "mara_quill",
+      "ivo_glass",
+      "noor_okafor",
+      "anders_pike",
+      "june_harbor",
+      "theo_moss",
+    ],
+  );
+  for (const member of request.cast) {
+    assert.deepEqual(member.channels, ["wailer"]);
+    assert.match(member.handle, /^[a-z0-9_]{2,18}$/);
+    assert.ok(member.persona.length > 0 && member.persona.length <= MAX_PERSONA);
+  }
+  assert.deepEqual(
+    request.cast.slice(0, 4).map((member) => member.name),
+    FICTIONAL_CRITICS.map((critic) => critic.split(" · ")[0]),
+  );
+  assert.deepEqual(request.facts, {
+    day: state.day,
+    week: state.week,
+    original: true,
+    title: "Logic Pond",
+  });
+  assert.equal("project" in request.facts, false);
+  assert.equal("reception" in request.facts, false);
+  assert.deepEqual(parseDialogueRequest(request), request);
+});
+
+test("non-original delivered releases carry project and reception facts", () => {
+  const state = deliveredCafe();
+  const project = state.projects[0];
+  const reception = receptions(state)[0];
+  const request = buildDialogueRequest(
+    state,
+    {
+      key: "release:" + project.id,
+      kind: "social",
+      trigger: "release",
+      projectId: project.id,
+    },
+    { id: jobId(3) },
+  );
+  assert.equal(request.cast.length, 6);
+  assert.ok(request.cast.every((member) => member.channels.join() === "wailer"));
+  const facts = request.facts;
+  assert.equal(facts.original, undefined);
+  assert.equal(facts.title, undefined);
+  assert.equal(facts.project?.title, project.title);
+  assert.equal(facts.project?.client, project.clientName);
+  assert.equal(facts.reception?.outcome, reception.outcome);
+  assert.equal(facts.reception?.score, reception.score);
+  assert.equal(facts.reception?.clientReply, reception.clientReply);
+  assert.deepEqual(facts.reception?.failedChecks, reception.failedChecks);
+  assert.deepEqual(parseDialogueRequest(request), request);
+});
+
+test("dialogueChatTargets lists roster staff and the client of the active or last client project", () => {
+  const fresh = newStudio(42);
+  assert.deepEqual(
+    dialogueChatTargets(fresh).map((target) => ({
+      id: target.id,
+      name: target.name,
+      role: target.role,
+      projectId: target.projectId,
+    })),
+    [
+      {
+        id: "stf_founder",
+        name: "Avery Chen",
+        role: "generalist",
+        projectId: null,
+      },
+    ],
+  );
+  assert.ok(Object.isFrozen(dialogueChatTargets(fresh)));
+
+  let state = deliveredCafe();
+  state = beatStep(state, { type: "recruit", specialist: "dev", level: 1 });
+  const targets = dialogueChatTargets(state);
+  assert.deepEqual(
+    targets.map((target) => target.id),
+    ["stf_founder", "dev", "client"],
+  );
+  assert.deepEqual(
+    targets.map((target) => target.projectId),
+    [null, null, state.projects[0].id],
+  );
+  const client = targets.find((target) => target.id === "client")!;
+  assert.equal(client.name, state.projects[0].clientName);
+  assert.equal(client.role, state.projects[0].clientPriority);
+  assert.ok(targets.every((target) => Object.isFrozen(target)));
+});
+
+test("chat beats bind a target, validate the player line and pick a deterministic bystander", () => {
+  let state = deliveredCafe();
+  state = beatStep(state, { type: "recruit", specialist: "dev", level: 1 });
+  const target = dialogueChatTargets(state).find((entry) => entry.id === "stf_founder")!;
+  const beat = chatBeat(jobId(4), target, "  How is the build?  ");
+  assert.deepEqual(beat, {
+    key: "chat:" + jobId(4),
+    kind: "chat",
+    trigger: "chat",
+    projectId: null,
+    targetId: "stf_founder",
+    playerLine: "  How is the build?  ",
+  });
+  const request = buildDialogueRequest(state, beat, { id: jobId(4) });
+  assert.deepEqual(
+    request.cast.map((member) => member.id),
+    ["stf_founder", "dev"],
+  );
+  assert.equal(request.targetId, "stf_founder");
+  assert.equal(request.playerLine, "How is the build?");
+  assert.equal(request.kind, "chat");
+  assert.equal(request.trigger, "chat");
+  assert.deepEqual(parseDialogueRequest(request), request);
+
+  assert.throws(() =>
+    buildDialogueRequest(state, chatBeat(jobId(5), target, "x".repeat(241)), {
+      id: jobId(5),
+    }),
+  );
+  assert.throws(() =>
+    buildDialogueRequest(state, chatBeat(jobId(6), target, "   "), {
+      id: jobId(6),
+    }),
+  );
+
+  const clientTarget = dialogueChatTargets(state).find(
+    (entry) => entry.id === "client",
+  )!;
+  const clientProject = state.projects[0];
+  const withSpecialist = { ...clientProject, specialist: "dev" as const };
+  assert.deepEqual(
+    dialogueCast(state, "chat", withSpecialist, "client").map((m) => m.id),
+    ["client", "dev"],
+  );
+  assert.deepEqual(
+    dialogueCast(state, "chat", clientProject, "client").map((m) => m.id),
+    ["client", "stf_founder"],
+  );
+  const devTarget = dialogueChatTargets(state).find((entry) => entry.id === "dev")!;
+  assert.deepEqual(
+    dialogueCast(state, "chat", clientProject, "dev").map((m) => m.id),
+    ["dev"],
+  );
+  assert.equal(
+    buildDialogueRequest(state, chatBeat(jobId(7), clientTarget, "Thanks"), {
+      id: jobId(7),
+    }).targetId,
+    "client",
+  );
+  const fakeStaff = { ...devTarget, id: "nobody" };
+  assert.throws(() => dialogueCast(state, "chat", clientProject, fakeStaff.id));
+});
+
+test("buildDialogueRequest filters recent lines and stays under the hard byte cap", () => {
+  const accepted = acceptedCafe();
+  const project = activeProject(accepted)!;
+  const beat: DialogueBeat = {
+    key: "requirements:" + project.id,
+    kind: "beat",
+    trigger: "requirements",
+    projectId: project.id,
+  };
+  const recent = [
+    { speaker: "stf_founder", text: "one" },
+    { speaker: "client", text: "two" },
+    { speaker: "stranger", text: "skip" },
+    { speaker: "stf_founder", text: "three" },
+    { speaker: "client", text: "four" },
+    { speaker: "stf_founder", text: "five" },
+  ];
+  const trimmedRecent = buildDialogueRequest(accepted, beat, {
+    id: jobId(8),
+    recent,
+  });
+  assert.deepEqual(
+    trimmedRecent.recent?.map((line) => line.text),
+    ["two", "three", "four", "five"],
+  );
+  assert.ok(trimmedRecent.recent?.every((line) => line.speaker !== "stranger"));
+
+  const longState = structuredClone(deliveredCafe());
+  const longProject = longState.projects[0];
+  longProject.title = "X".repeat(400);
+  longProject.clientName = "Extremely Long Client Name ".repeat(12);
+  longProject.need = "Need ".repeat(250);
+  longProject.constraints = Array.from(
+    { length: 12 },
+    (_, index) => `Constraint ${index} ` + "c".repeat(250),
+  );
+  longProject.requiredFeatures = Array.from(
+    { length: 12 },
+    (_, index) => ({
+      ...longProject.requiredFeatures[0],
+      id: "feature_" + index,
+      title: `Feature ${index} ` + "f".repeat(250),
+    }),
+  );
+  const longRecent = Array.from({ length: 4 }, (_, index) => ({
+    speaker: index % 2 ? "client" : "stf_founder",
+    text: "recent ".repeat(30).trim().slice(0, MAX_TEXT),
+  }));
+  const longReq = buildDialogueRequest(
+    longState,
+    {
+      key: "delivery:" + longProject.id,
+      kind: "beat",
+      trigger: "delivery",
+      projectId: longProject.id,
+    },
+    { id: jobId(9), recent: longRecent },
+  );
+  const bytes = Buffer.byteLength(JSON.stringify(longReq), "utf8");
+  assert.ok(bytes <= MAX_REQUEST_BYTES, `request was ${bytes} bytes`);
+  assert.ok(
+    Buffer.byteLength(JSON.stringify(longReq.facts), "utf8") <= MAX_FACTS_JSON,
+  );
+  assert.deepEqual(parseDialogueRequest(longReq), longReq);
+  assert.equal(longReq.recent?.length ?? 0, 0);
+  for (const member of longReq.cast) {
+    assert.ok(member.persona.length <= 80);
+    assert.ok(member.name.length <= MAX_TEXT);
+    assert.ok(member.role.length <= MAX_TEXT);
+    assert.match(member.handle, /^[a-z0-9_]{2,18}$/);
+  }
+  const facts = longReq.facts.project!;
+  assert.ok(facts.title.length <= MAX_TEXT);
+  assert.ok(facts.client.length <= MAX_TEXT);
+  assert.ok(facts.need.length >= 1 && facts.need.length <= MAX_TEXT);
+  assert.ok(facts.constraints.length <= 2);
+  assert.ok(facts.requiredFeatures.length <= 2);
+  assert.ok(facts.constraints.every((item) => item.length <= MAX_TEXT));
+  assert.ok(facts.requiredFeatures.every((item) => item.length <= MAX_TEXT));
+  assert.ok(facts.need.length < longProject.need.length);
+});
+
+function assertFallback(request: DialogueRequest) {
+  const lines = fallbackDialogue(request);
+  assert.deepEqual(fallbackDialogue(request), lines);
+  assert.deepEqual(
+    parseDialogueResponse({ lines }, request.cast, request.kind, request.targetId),
+    lines,
+  );
+  assert.ok(Object.isFrozen(lines));
+  assert.ok(lines.length >= 1);
+  if (request.kind === "social") {
+    assert.ok(lines.length >= 2 && lines.length <= MAX_SOCIAL_POSTS);
+    assert.ok(lines.every((line) => line.channel === "wailer"));
+  } else {
+    assert.ok(lines.length <= MAX_LINES);
+    assert.ok(lines.every((line) => line.channel !== "wailer"));
+  }
+  assert.equal(lines[0].afterMs, 0);
+  let elapsed = 0;
+  for (const [index, line] of lines.entries()) {
+    assert.ok(line.text.length >= 1 && line.text.length <= MAX_TEXT);
+    assert.ok(!/[\u0000-\u001f\u007f]/.test(line.text));
+    if (index > 0) assert.ok(line.afterMs >= 0 && line.afterMs <= MAX_AFTER_MS);
+    elapsed += line.afterMs;
+    assert.ok(elapsed <= MAX_TIMELINE_MS);
+  }
+  if (request.kind === "chat") {
+    assert.ok(lines.some((line) => line.speaker === request.targetId));
+  }
+  return lines;
+}
+
+test("fallbackDialogue is deterministic, valid for every kind and keeps state untouched", () => {
+  const accepted = acceptedCafe();
+  const project = activeProject(accepted)!;
+  const beforeAccepted = studioSnapshot(accepted);
+  const requirementRequest = buildDialogueRequest(
+    accepted,
+    {
+      key: "requirements:" + project.id,
+      kind: "beat",
+      trigger: "requirements",
+      projectId: project.id,
+    },
+    { id: jobId(10) },
+  );
+  const requirementLines = assertFallback(requirementRequest);
+  assert.equal(studioSnapshot(accepted), beforeAccepted);
+  assert.equal(requirementLines.length, 2);
+  assert.equal(requirementLines[0].speaker, "stf_founder");
+  assert.equal(requirementLines[0].channel, "bubble");
+  assert.equal(requirementLines[1].afterMs, 600);
+
+  const reviewRequest = buildDialogueRequest(
+    accepted,
+    {
+      key: "review:" + project.id,
+      kind: "beat",
+      trigger: "review",
+      projectId: project.id,
+    },
+    { id: jobId(11) },
+  );
+  const reviewLines = assertFallback(reviewRequest);
+  assert.equal(reviewLines.length, 2);
+
+  const hitState = deliveredCafe();
+  const hitProject = hitState.projects[0];
+  const beforeHit = studioSnapshot(hitState);
+  const hitRequest = buildDialogueRequest(
+    hitState,
+    {
+      key: "delivery:" + hitProject.id,
+      kind: "beat",
+      trigger: "delivery",
+      projectId: hitProject.id,
+    },
+    { id: jobId(12) },
+  );
+  const hitLines = assertFallback(hitRequest);
+  assert.equal(studioSnapshot(hitState), beforeHit);
+
+  const missState = deliverOffer(newStudio(42), cafeOffer, 2);
+  const missProject = missState.projects[0];
+  assert.equal(receptions(missState)[0].outcome, "miss");
+  const missRequest = buildDialogueRequest(
+    missState,
+    {
+      key: "delivery:" + missProject.id,
+      kind: "beat",
+      trigger: "delivery",
+      projectId: missProject.id,
+    },
+    { id: jobId(13) },
+  );
+  const missLines = assertFallback(missRequest);
+  assert.notDeepEqual(
+    missLines.map((line) => line.text),
+    hitLines.map((line) => line.text),
+  );
+
+  const hitSocial = assertFallback(
+    buildDialogueRequest(
+      hitState,
+      {
+        key: "release:" + hitProject.id,
+        kind: "social",
+        trigger: "release",
+        projectId: hitProject.id,
+      },
+      { id: jobId(14) },
+    ),
+  );
+  assert.ok(hitSocial.length >= 2 && hitSocial.length <= 4);
+  const missSocial = assertFallback(
+    buildDialogueRequest(
+      missState,
+      {
+        key: "release:" + missProject.id,
+        kind: "social",
+        trigger: "release",
+        projectId: missProject.id,
+      },
+      { id: jobId(15) },
+    ),
+  );
+  assert.notDeepEqual(
+    hitSocial.map((line) => line.text),
+    missSocial.map((line) => line.text),
+  );
+
+  let originalState = newStudio(42);
+  for (const offer of catalog) originalState = shipOffer(originalState, offer);
+  originalState = shipOffer(
+    originalState,
+    arcadeOffer(originalState, catalog, "puzzle"),
+    "Logic Pond",
+  );
+  const originalProject = originalState.projects.at(-1)!;
+  const originalSocial = assertFallback(
+    buildDialogueRequest(
+      originalState,
+      {
+        key: "release:" + originalProject.id,
+        kind: "social",
+        trigger: "release",
+        projectId: originalProject.id,
+      },
+      { id: jobId(16) },
+    ),
+  );
+  assert.ok(originalSocial.every((line) => line.channel === "wailer"));
+  assert.ok(originalSocial.some((line) => line.text.includes("Logic Pond")));
+
+  let chatState = deliveredCafe();
+  chatState = beatStep(chatState, { type: "recruit", specialist: "dev", level: 1 });
+  const targets = dialogueChatTargets(chatState);
+  const chatRequest = buildDialogueRequest(
+    chatState,
+    chatBeat(jobId(17), targets[0], "How is the build?"),
+    { id: jobId(17) },
+  );
+  assert.deepEqual(chatRequest.cast.map((member) => member.id), [
+    "stf_founder",
+    "dev",
+  ]);
+  const chatLines = assertFallback(chatRequest);
+  assert.equal(chatLines[0].speaker, "stf_founder");
+  assert.equal(chatLines[0].channel, "bubble");
+  assert.equal(chatLines[1].speaker, "dev");
+  assert.equal(chatLines[1].afterMs, 700);
+
+  const soloChat = buildDialogueRequest(
+    chatState,
+    chatBeat(jobId(18), targets.find((target) => target.id === "dev")!, "Still there?"),
+    { id: jobId(18) },
+  );
+  const soloLines = assertFallback(soloChat);
+  assert.equal(soloLines.length, 1);
+  assert.equal(soloLines[0].speaker, "dev");
 });
