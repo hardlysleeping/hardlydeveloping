@@ -5,7 +5,7 @@ import {
 } from "../../../packages/core/src/city.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createServer } from "node:http";
+import { createServer, type IncomingMessage } from "node:http";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { studioOffers } from "../../../extensions/base/offers.ts";
@@ -13,6 +13,27 @@ import {
   enhancements,
   parseDesign,
 } from "../../../packages/artifacts/src/directions.ts";
+import {
+  MAX_REQUEST_BYTES,
+  parseDialogueRequest,
+  type DialogueRequest,
+} from "../../../packages/core/src/dialogue.ts";
+import {
+  buildDialogueProviderCall,
+  parseDialogueProviderResponse,
+} from "./dialogue.ts";
+
+function studioRequest(
+  req: IncomingMessage,
+  origin: string,
+  session: string,
+) {
+  return (
+    req.headers.origin === origin &&
+    req.headers["x-studio-session"] === session &&
+    req.headers["content-type"] === "application/json"
+  );
+}
 
 export async function manifestConnection(
   file = join(homedir(), ".config", "opencode", "opencode.json"),
@@ -45,12 +66,17 @@ export function playServer(
   key = "",
   send: typeof fetch = fetch,
   harnessEndpoint?: string,
+  sessionValue = randomUUID(),
+  now = Date.now,
 ) {
-  const session = randomUUID();
+  const session = sessionValue;
   const model = harnessEndpoint ? "auto" : "deepseek-flash";
   const seen = new Set<string>();
   let active = false;
   let nextAllowed = 0;
+  const dialogueSeen = new Set<string>();
+  let activeDialogue = false;
+  let nextDialogueAllowed = 0;
   const server = createServer(async (req, res) => {
     const address = server.address();
     const origin =
@@ -102,15 +128,76 @@ export function playServer(
       }
       return;
     }
+    const dialogueRoute = path === "/api/dialogue";
+    if (dialogueRoute) {
+      if (req.method !== "POST") return reply(404, {});
+      if (!key || !studioRequest(req, origin, session))
+        return reply(403, { error: "Private studio session required" });
+      const chunks: Buffer[] = [];
+      let size = 0;
+      let request: DialogueRequest;
+      try {
+        for await (const chunk of req) {
+          size += chunk.length;
+          if (size > MAX_REQUEST_BYTES) return reply(413, {});
+          chunks.push(chunk);
+        }
+        request = parseDialogueRequest(
+          JSON.parse(Buffer.concat(chunks).toString()),
+        );
+      } catch {
+        return reply(400, {});
+      }
+      if (dialogueSeen.has(request.id)) return reply(409, {});
+      if (
+        activeDialogue ||
+        now() < nextDialogueAllowed ||
+        dialogueSeen.size >= 120
+      )
+        return reply(429, {});
+      dialogueSeen.add(request.id);
+      activeDialogue = true;
+      nextDialogueAllowed = now() + 2000;
+      const cancelled = new AbortController();
+      res.on("close", () => cancelled.abort());
+      try {
+        const providerCall = buildDialogueProviderCall(
+          request,
+          key,
+          harnessEndpoint ?? "https://api.deepseek.com/chat/completions",
+          Boolean(harnessEndpoint),
+          model,
+          AbortSignal.any([cancelled.signal, AbortSignal.timeout(30000)]),
+        );
+        const upstream = await send(providerCall.url, providerCall.init);
+        if (!upstream.ok || !upstream.body) throw Error();
+        const reader = upstream.body.getReader();
+        let bytes = 0;
+        const parts: Uint8Array[] = [];
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          bytes += value.byteLength;
+          if (bytes > 32768) {
+            await reader.cancel();
+            throw Error();
+          }
+          parts.push(value);
+        }
+        const payload = JSON.parse(Buffer.concat(parts).toString());
+        const lines = parseDialogueProviderResponse(payload, request);
+        reply(200, { id: request.id, model, lines });
+      } catch {
+        reply(502, { error: "No usable dialogue returned" });
+      } finally {
+        activeDialogue = false;
+      }
+      return;
+    }
     const zoning = path === "/api/building";
     if ((!zoning && path !== "/api/design") || req.method !== "POST")
       return reply(404, {});
-    if (
-      !key ||
-      req.headers.origin !== origin ||
-      req.headers["x-studio-session"] !== session ||
-      req.headers["content-type"] !== "application/json"
-    )
+    if (!key || !studioRequest(req, origin, session))
       return reply(403, { error: "Private studio session required" });
     const chunks: Buffer[] = [];
     let size = 0;
@@ -165,11 +252,11 @@ export function playServer(
       )
         return reply(400, {});
       if (seen.has(data.id)) return reply(409, {});
-      if (active || Date.now() < nextAllowed || seen.size >= 20)
+      if (active || now() < nextAllowed || seen.size >= 20)
         return reply(429, {});
       seen.add(data.id);
       active = true;
-      nextAllowed = Date.now() + 3000;
+      nextAllowed = now() + 3000;
       const cancelled = new AbortController();
       res.on("close", () => cancelled.abort());
       try {
