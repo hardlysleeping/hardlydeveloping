@@ -16,10 +16,17 @@ import {
   type StudioProjectStatus,
   type StudioState,
 } from "../../../../packages/core/src/studio.ts";
+import {
+  FICTIONAL_CRITICS,
+  HIT_RECEPTION_SCORE,
+  POOR_RECEPTION_SCORE,
+} from "../../../../packages/core/src/reception.ts";
 import type { SoundCue } from "../lib/sound.ts";
 import { formatCash } from "./readout.ts";
 
-export const POOR_SCORE_THRESHOLD = 60;
+export { FICTIONAL_CRITICS };
+
+export const POOR_SCORE_THRESHOLD = POOR_RECEPTION_SCORE;
 export const COIN_CHUNK_CENTS = 10000;
 export const MAX_COIN_CUES = 6;
 export const RAIN_DROP_COUNT = 18;
@@ -36,13 +43,6 @@ export const FEEDBACK_TIMINGS = Object.freeze({
   rainCloudMs: 3600,
   maxCritics: 4,
 });
-
-export const FICTIONAL_CRITICS: readonly string[] = Object.freeze([
-  "Mara Quill · Bedroom Review",
-  "Ivo Glass · Pixel Ledger",
-  "Noor Okafor · Night Shift Critics",
-  "Anders Pike · Booth Weekly",
-]);
 
 export type FeedbackPhase = "idle" | StudioProjectStatus;
 export type FeedbackOutcome = "idle" | "pending" | "success" | "flop";
@@ -268,7 +268,7 @@ function overallCritic(
       line: "The build arrived, but the settlement did not land.",
       tone: "critique" as const,
     });
-  if (scoreValue !== null && scoreValue >= 85)
+  if (scoreValue !== null && scoreValue >= HIT_RECEPTION_SCORE)
     return Object.freeze({
       line: "A confident ship — the kind of polish clients frame on the wall.",
       tone: "praise" as const,

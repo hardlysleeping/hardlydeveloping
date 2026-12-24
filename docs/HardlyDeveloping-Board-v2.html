@@ -2296,6 +2296,38 @@
     "status": "Done",
     "starter": "Planned",
     "order": 131
+  },
+  {
+    "id": "HS-132",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Game loop",
+    "title": "Show release reception, critics and staff reactions",
+    "depends": [
+      "HS-131"
+    ],
+    "work": "Deliver client work into critics sourced from real review checks, client replies, staff reactions, fans and reputation that adjust future offer demand and fees, shown in the journal, stage, receipt and City header.",
+    "accept": "Delivering a client project produces a deterministic hit/solid/miss reception with client reply, three source-backed critic lines and roster staff reactions; fans/reputation appear in the studio and City; a hit raises next-offer fees and demand while a miss lowers them; a fresh studio keeps list pricing; existing v3 saves gain reception without migration.",
+    "area": "packages/core + apps/game",
+    "status": "Done",
+    "starter": "Planned",
+    "order": 132
+  },
+  {
+    "id": "HS-133",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Game loop",
+    "title": "Add one meaningful mid-build client trade-off decision",
+    "depends": [
+      "HS-132"
+    ],
+    "work": "While a client project is developing, offer one concrete choice (for example faster delivery vs extra scope/polish) with a visible preview of fee, time and reception consequences; the choice must change later state and outcome.",
+    "accept": "Each accepted client project surfaces one decision mid-build, previews both consequences, records the chosen option in state and affects delivery or reception accordingly; ignoring or delaying the choice has a clear stated consequence.",
+    "area": "packages/core + apps/game",
+    "status": "Backlog",
+    "starter": "Planned",
+    "order": 133
   }
 ]</script><script>
 const $=id=>document.getElementById(id),items=JSON.parse($('data').textContent),key='hs.board.v2.107',stages=['Foundation','First contract','Real product pipeline','Studio and market','Release','Expansions','Long-term systems'],states=['Backlog','Ready','In progress','Review','Blocked','Done']

@@ -1,4 +1,5 @@
 import { pitchedFee } from "./research.ts";
+import { receptionEffects } from "./reception.ts";
 import type { StudioState, StudioOffer } from "./studio.ts";
 
 export const sectors = [
@@ -192,7 +193,11 @@ export function companyOffer(
   floors = 0,
 ) {
   const template = base.find((o) => o.kind === s.kind)!;
-  const index = demand(state.seed, state.week, s);
+  const reception = receptionEffects(state);
+  const index = Math.max(
+    1,
+    demand(state.seed, state.week, s) + reception.demandBoost,
+  );
   const feature = {
     id: "city." + s.id,
     title: s.task,
@@ -247,11 +252,16 @@ export function companyOffer(
     feeCents: pitchedFee(
       state,
       Math.round(
-        ((work * 39 + Math.round(s.price / 1000)) *
-          index *
-          (100 + floors * 5)) /
+        (Math.round(
+          ((work * 39 + Math.round(s.price / 1000)) *
+            index *
+            (100 + floors * 5)) /
+            10000,
+        ) *
+          100 *
+          reception.feeBps) /
           10000,
-      ) * 100,
+      ),
     ),
   };
 }

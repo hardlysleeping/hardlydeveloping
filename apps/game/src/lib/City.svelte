@@ -22,6 +22,10 @@
     officeId,
   } from "../../../../packages/core/src/career.ts";
   import {
+    latestReception,
+    receptionSummary,
+  } from "../../../../packages/core/src/reception.ts";
+  import {
     cashCents,
     activeProject,
     teamProfile,
@@ -135,10 +139,22 @@
             ? Math.floor((job.work.spent * 100) / job.workPoints)
             : 100
           : undefined,
-        demand: market ? demand(studio.seed, studio.week, market) : undefined,
+        demand: market
+          ? Math.max(
+              1,
+              demand(studio.seed, studio.week, market) + reception.demandBoost,
+            )
+          : undefined,
         rising: market
-          ? demand(studio.seed, studio.week + 1, market) >
-            demand(studio.seed, studio.week, market)
+          ? Math.max(
+              1,
+              demand(studio.seed, studio.week + 1, market) +
+                reception.demandBoost,
+            ) >
+            Math.max(
+              1,
+              demand(studio.seed, studio.week, market) + reception.demandBoost,
+            )
           : undefined,
       };
     }),
@@ -155,6 +171,11 @@
   let pending = $state(false);
   let built = $derived(properties(studio));
   let staff = $derived(team(studio));
+  let reception = $derived(receptionSummary(studio));
+  let reaction = $derived(latestReception(studio)?.staffReactions[0] ?? null);
+  let receptionDemand = $derived(
+    (reception.demandBoost >= 0 ? "+" : "") + reception.demandBoost + "%",
+  );
   let owned = $derived(built.find((p) => p.id === selected));
   const officeJob = $derived(
     studio.projects.find(
@@ -181,7 +202,10 @@
   let current = $derived(activeProject(studio));
   let outlook = $derived(
     Array.from({ length: 7 }, (_, i) =>
-      demand(studio.seed, studio.week + i, sector),
+      Math.max(
+        1,
+        demand(studio.seed, studio.week + i, sector) + reception.demandBoost,
+      ),
     ),
   );
   let offer = $derived(
@@ -270,6 +294,16 @@
   <header>
     <strong>Port Juniper</strong>
     <span>{built.length} / 8 owned · {money(upkeep)}/wk costs</span>
+    <span data-testid="city-reception">
+      {reception.releases
+        ? `★ ${reception.fans} fans · ${reception.label} · offers ${receptionDemand} demand`
+        : "No releases yet · offers at list demand"}
+    </span>
+    {#if reaction}
+      <span class="reaction" data-testid="city-reaction">
+        {reaction.name}: {reaction.line}
+      </span>
+    {/if}
   </header>
   {#if !selected}
     <footer>
@@ -534,6 +568,14 @@
     color: #fff9e6;
     background: var(--ink);
     border-radius: 7px;
+  }
+  header span {
+    max-width: min(70vw, 520px);
+    line-height: 1.3;
+  }
+  header .reaction {
+    font-weight: 700;
+    background: #3b2a45e6;
   }
   aside {
     position: absolute;

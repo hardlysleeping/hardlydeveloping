@@ -1,4 +1,11 @@
 import { pitchedFee } from "./research.ts";
+import {
+  specialists,
+  specialistLevel,
+  staffRoster,
+  FOUNDER,
+  type SpecialistId,
+} from "./staff.ts";
 import type {
   StudioOffer,
   StudioState,
@@ -7,39 +14,13 @@ import type {
 } from "./studio.ts";
 import { properties, companyOffer, demand, sectors, puzzle } from "./city.ts";
 import { nextRng } from "./rng.ts";
+import { receptionEffects } from "./reception.ts";
+
+export { specialists, type SpecialistId } from "./staff.ts";
+export { FOUNDER, staffRoster } from "./staff.ts";
 
 // The durable record of each hire and promotion is its unique operating entry.
 // Old saves contain no such entries and retain their original production rates.
-export const specialists = [
-  {
-    id: "dev",
-    name: "Noor Vega",
-    role: "Developer",
-    benefit: "+4 work per day",
-    cost: 175000,
-    wage: 32000,
-    unlock: 1,
-  },
-  {
-    id: "qa",
-    name: "Kit Ellis",
-    role: "Tester",
-    benefit: "+4% quality",
-    cost: 220000,
-    wage: 24500,
-    unlock: 3,
-  },
-  {
-    id: "lead",
-    name: "Rei Park",
-    role: "Producer",
-    benefit: "+1 day on new briefs",
-    cost: 285000,
-    wage: 27500,
-    unlock: 6,
-  },
-] as const;
-export type SpecialistId = (typeof specialists)[number]["id"];
 // Assignments use the accepted city brief as their durable office identity.
 export function officeId(briefId: string) {
   return briefId.startsWith("city.") ? briefId.split("-")[1] : undefined;
@@ -63,9 +44,7 @@ export function team(state: StudioState) {
   ).length;
   const roster = specialists.map((person) => {
     const prefix = `company:${state.companyId}:team:${person.id}:`;
-    const level = state.ledger.filter(
-      (e) => e.type === "operating" && e.sourceKey.startsWith(prefix),
-    ).length;
+    const level = specialistLevel(state, person.id);
     const max = person.id === "dev" ? 4 : 2;
     const nextAt = person.unlock + level * 6;
     return {
@@ -214,6 +193,7 @@ export function marketOffers(
   const roll = nextRng((state.seed + round * 7919) >>> 0);
   const growth = Math.min(current.number - 1, 15);
   const extra = team(state).days;
+  const reception = receptionEffects(state);
   const offers = base.map((offer, i) => {
     const type = (i + round + state.seed) % pitches.length;
     const [pitch, reason] = pitches[type];
@@ -231,7 +211,10 @@ export function marketOffers(
     const sector = sectors.find((s) =>
       offer.kind === "app" ? s.id === "it" : s.kind === offer.kind,
     )!;
-    const index = demand(state.seed, state.week, sector);
+    const index = Math.max(
+      1,
+      demand(state.seed, state.week, sector) + reception.demandBoost,
+    );
     const feeCents =
       offer.feeCents +
       [102500, 117500, 47500, 165000][type] +
@@ -246,7 +229,10 @@ export function marketOffers(
       clientPriority: reason + " " + offer.clientPriority,
       days,
       baseWorkPoints: work,
-      feeCents: pitchedFee(state, Math.round((feeCents * index) / 100)),
+      feeCents: pitchedFee(
+        state,
+        Math.round((feeCents * index * reception.feeBps) / 1000000),
+      ),
       optionalFeatures: [],
       constraints: [
         ...offer.constraints,

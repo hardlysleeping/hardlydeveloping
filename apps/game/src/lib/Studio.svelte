@@ -22,6 +22,10 @@
   } from "../../../../packages/core/src/arcade.ts";
   import City from "./City.svelte";
   import { STARTER_STAFF } from "../renderers/scene.ts";
+  import {
+    latestReception,
+    receptionSummary,
+  } from "../../../../packages/core/src/reception.ts";
   import { properties } from "../../../../packages/core/src/city.ts";
   import {
     marketOffers,
@@ -255,6 +259,22 @@
       feedback.phase !== "idle" &&
       feedback.phase !== "developing",
   );
+  const staffReception = $derived(studio ? latestReception(studio) : null);
+  const receptionStats = $derived(studio ? receptionSummary(studio) : null);
+  const roomReaction = $derived(
+    staffReception &&
+      project &&
+      !project.original &&
+      project.status === "delivered" &&
+      staffReception.projectId === project.id
+      ? (staffReception.staffReactions[0] ?? null)
+      : null,
+  );
+  const receptionFeeLabel = $derived.by(() => {
+    if (!receptionStats) return "";
+    const pct = (receptionStats.feeBps - 10000) / 100;
+    return `${pct >= 0 ? "+" : ""}${pct}% fees`;
+  });
   const rainDrops = $derived(
     feedback?.rainCloud && !feedback.rainCloud.static
       ? Array.from({ length: feedback.rainCloud.dropCount }, (_, n) => n)
@@ -1355,6 +1375,16 @@
                   bind:this={sceneEl}
                 ></div>
                 {#if !popup && !drawerOpen && !viewing}{@render eventCue()}{/if}
+                {#if roomReaction && !popup && !drawerOpen && !viewing}
+                  <div
+                    class="room-reaction"
+                    data-testid="room-reaction"
+                    role="status"
+                  >
+                    <strong>{roomReaction.name}</strong>
+                    <span>{roomReaction.line}</span>
+                  </div>
+                {/if}
                 {#if active && canDebug(studio, active)}
                   {@const day = studio.day}
                   {@const target = active.id}
@@ -1672,6 +1702,28 @@
                       : (feedback?.delivery?.clientBubble.text ??
                         "Your product is in the portfolio.")}
                   </p>
+                  {#if !project.original && staffReception && staffReception.projectId === project.id}
+                    <p class="small" data-testid="receipt-reception">
+                      ★ {staffReception.fanGain} fans · reputation {staffReception.reputationGain >=
+                      0
+                        ? "+"
+                        : ""}{staffReception.reputationGain}
+                      {#if receptionStats}
+                        · offers {receptionStats.demandBoost >= 0
+                          ? "+"
+                          : ""}{receptionStats.demandBoost}% demand · {receptionFeeLabel}
+                      {/if}
+                    </p>
+                    {#if staffReception.staffReactions[0]}
+                      <p
+                        class="small staff-reaction"
+                        data-testid="receipt-reaction"
+                      >
+                        {staffReception.staffReactions[0].name}:
+                        {staffReception.staffReactions[0].line}
+                      </p>
+                    {/if}
+                  {/if}
                 </div>
               {/if}
               <div class="caller">
@@ -2159,6 +2211,54 @@
                       <i class="ship-drop" style={`--drop:${drop}`}></i>
                     {/each}
                   </p>
+                {/if}
+                {#if staffReception && staffReception.projectId === feedback.projectId}
+                  <div
+                    class="ship-reception"
+                    data-testid="reception"
+                    data-outcome={staffReception.outcome}
+                  >
+                    <p class="small">
+                      Reception · {staffReception.outcome} · ★ {staffReception.fanGain}
+                      fans · reputation {staffReception.reputationGain >= 0
+                        ? "+"
+                        : ""}{staffReception.reputationGain}
+                    </p>
+                    <p>
+                      <strong>{staffReception.clientName}</strong>:
+                      {staffReception.clientReply}
+                    </p>
+                    {#if staffReception.critics.length}
+                      <ul class="ship-critics" aria-label="Release critics">
+                        {#each staffReception.critics as critic (critic.critic)}
+                          <li data-tone={critic.tone}>
+                            <strong>{critic.critic}</strong>
+                            <span>{critic.line}</span>
+                          </li>
+                        {/each}
+                      </ul>
+                    {/if}
+                    <ul
+                      class="staff-reactions"
+                      aria-label="Staff reactions"
+                      data-testid="staff-reactions"
+                    >
+                      {#each staffReception.staffReactions as reaction (reaction.id)}
+                        <li data-tone={reaction.tone}>
+                          <strong>{reaction.name} · {reaction.role}</strong>
+                          <span>{reaction.line}</span>
+                        </li>
+                      {/each}
+                    </ul>
+                    {#if receptionStats}
+                      <p class="small">
+                        Next offers: {receptionStats.demandBoost >= 0
+                          ? "+"
+                          : ""}{receptionStats.demandBoost}% demand · {receptionFeeLabel}
+                        ({receptionStats.label})
+                      </p>
+                    {/if}
+                  </div>
                 {/if}
               </div>
             {/if}
@@ -3068,6 +3168,18 @@
                     <div class="receipt">
                       <strong>{feedback.score?.label}</strong>
                       <p>{feedback.delivery.clientBubble.text}</p>
+                      {#if staffReception && staffReception.projectId === current.id}
+                        <p class="small" data-testid="delivery-reception">
+                          ★ {staffReception.fanGain} fans · reputation {staffReception.reputationGain >=
+                          0
+                            ? "+"
+                            : ""}{staffReception.reputationGain}
+                          {#if staffReception.staffReactions[0]}
+                            · {staffReception.staffReactions[0].name}:
+                            {staffReception.staffReactions[0].line}
+                          {/if}
+                        </p>
+                      {/if}
                     </div>
                   {/if}
                   <p class="muted small">{workPopup.deliveredSettledLabel}</p>
@@ -3419,6 +3531,56 @@
     background: #6fa4d8;
     animation: ship-drop 600ms ease-in infinite;
     animation-delay: calc(var(--drop) * 45ms);
+  }
+  .ship-reception {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding-top: 6px;
+    border-top: 1px solid var(--line);
+  }
+  .ship-reception p {
+    margin: 0;
+  }
+  .staff-reactions {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .staff-reactions li {
+    display: block;
+  }
+  .staff-reactions strong {
+    font-size: 11px;
+    margin-right: 4px;
+  }
+  .staff-reactions li[data-tone="critique"] strong {
+    color: #c74a4a;
+  }
+  .room-reaction {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 10px;
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    flex-wrap: wrap;
+    padding: 5px 9px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--panel) 92%, transparent);
+    border: 1px solid var(--line);
+    color: var(--panel-fg);
+    font-size: 11px;
+    line-height: 1.3;
+    pointer-events: none;
+    box-shadow: 0 6px 14px #0002;
+  }
+  .room-reaction strong {
+    font-size: 11px;
   }
   @keyframes ship-in {
     from {

@@ -63,6 +63,23 @@ try:
         for index, title in enumerate(["Early Bird", "Shift Notes", "Beacon Tap", "Bread Club"]):
             print("Playing", title, flush=True)
             journal.click()
+            if index > 0:
+                journal_dialog = page.get_by_role(
+                    "dialog", name="Studio journal"
+                )
+                expect(journal_dialog.get_by_test_id("ship-feedback")).to_be_visible()
+                expect(journal_dialog.get_by_test_id("reception")).to_contain_text(
+                    "fans"
+                )
+                expect(
+                    journal_dialog.get_by_role("list", name="Release critics")
+                ).to_be_visible()
+                expect(
+                    journal_dialog.get_by_test_id("staff-reactions")
+                ).to_contain_text("Avery Chen")
+                expect(
+                    journal_dialog.get_by_test_id("staff-reactions")
+                ).to_contain_text("We hit the date and every check held")
             career.get_by_role("button", name="Read " + title).click()
             popup.get_by_role("button", name="Accept " + title).click()
             popup.get_by_role("button", name="Open pinboard").click()
@@ -95,6 +112,9 @@ try:
             city.get_by_role("button", name=re.compile("^(Buy|Construct) ·")).click()
             expect(city.locator("header")).to_contain_text("owned")
         expect(city.locator("header")).to_contain_text("8 / 8 owned")
+        expect(page.get_by_test_id("city-reception")).to_contain_text("fans")
+        expect(page.get_by_test_id("city-reception")).to_contain_text("offers +")
+        expect(page.get_by_test_id("city-reaction")).to_contain_text("Avery Chen")
         city.get_by_role("button", name="Close property").click()
         page.wait_for_timeout(500)
         assert not clipped_labels(city), clipped_labels(city)
