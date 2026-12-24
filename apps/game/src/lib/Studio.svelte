@@ -21,6 +21,12 @@
     results as gameResults,
   } from "../../../../packages/core/src/arcade.ts";
   import City from "./City.svelte";
+  import DialogueDock from "./DialogueDock.svelte";
+  import {
+    DialogueController,
+    type DialogueSnapshot,
+  } from "./dialogue.ts";
+  import { dialogueChatTargets } from "../../../../packages/core/src/dialogue.ts";
   import { STARTER_STAFF } from "../renderers/scene.ts";
   import {
     latestReception,
@@ -119,6 +125,13 @@
   let db: HardlyDatabase | null = null;
   let studioRepo: StudioRepository | null = null;
   let portfolio: PortfolioRepository | null = null;
+
+  const dialogue = new DialogueController();
+  let dialogueSnapshot = $state<DialogueSnapshot>(dialogue.snapshot);
+  const unsubscribeDialogue = dialogue.subscribe((next) => {
+    dialogueSnapshot = next;
+  });
+  const chatTargets = $derived(dialogueChatTargets(studio ?? fallbackState));
 
   let saveId = $state("save_main");
   let studio = $state<StudioState | null>(null);
@@ -739,6 +752,8 @@
   });
 
   onDestroy(() => {
+    unsubscribeDialogue();
+    dialogue.dispose();
     request?.abort();
     clearTimeout(momentTimer);
     for (const timer of cueTimers) clearTimeout(timer);
@@ -826,6 +841,7 @@
         if (cancelled) return;
         saveId = snapshot.save.id;
         studio = snapshot.studio;
+        dialogue.setSave(saveId, snapshot.studio, session);
         revision = snapshot.revision;
         activePacks = snapshot.save.activePacks.map((pack) => ({
           id: pack.id,
@@ -880,6 +896,22 @@
     if (project?.id !== projectId) return;
     closeDrawer();
     openPopup({ id: "work" }, drawerTrigger);
+  }
+
+  const BUBBLE_POSITIONS: Record<string, readonly [string, string]> = {
+    stf_founder: ["22%", "20%"],
+    dev: ["64%", "24%"],
+    qa: ["56%", "56%"],
+    lead: ["34%", "44%"],
+  };
+  function bubblePosition(speaker: string): string {
+    const pos = BUBBLE_POSITIONS[speaker];
+    return pos ? `left:${pos[0]};top:${pos[1]}` : "";
+  }
+  function sendChat(targetId: string, text: string): boolean {
+    const target = chatTargets.find((item) => item.id === targetId);
+    if (!target) return false;
+    return dialogue.sendChat(target, text);
   }
 
   function focusPopup() {
@@ -966,6 +998,7 @@
     }
     try {
       const snapshot = await studioRepo.applyAction(saveId, action, catalog);
+      dialogue.transition(studio, snapshot.studio);
       const won =
         action.type === "deliver" &&
         !run.complete &&
@@ -1117,6 +1150,7 @@
         catalog,
         other,
       );
+      dialogue.transition(state, snapshot.studio);
       studio = snapshot.studio;
       revision = snapshot.revision;
       showMoment(state, snapshot.studio, action);
@@ -1197,6 +1231,7 @@
       });
       saveId = snapshot.save.id;
       studio = snapshot.studio;
+      dialogue.setSave(saveId, snapshot.studio, session);
       revision = snapshot.revision;
       activePacks = snapshot.save.activePacks.map((pack) => ({
         id: pack.id,
@@ -1375,6 +1410,26 @@
                   aria-label="Bedroom studio"
                   bind:this={sceneEl}
                 ></div>
+                {#if dialogueSnapshot.bubbles.length && !popup && !drawerOpen && !viewing && !cityOpen}
+                  <div class="studio-bubbles" aria-label="Studio chatter">
+                    {#each dialogueSnapshot.bubbles as bubble (bubble.speaker)}
+                      <div
+                        class="speech-bubble"
+                        class:side-note={bubble.speaker === "client"}
+                        data-testid={`speech-bubble-${bubble.speaker}`}
+                        data-source={bubble.source}
+                        role="status"
+                        style={bubblePosition(bubble.speaker)}
+                      >
+                        <strong>{bubble.name}</strong>
+                        <span>{bubble.text}</span>
+                        {#if bubble.source === "local"}
+                          <span class="local-tag">local</span>
+                        {/if}
+                      </div>
+                    {/each}
+                  </div>
+                {/if}
                 {#if !popup && !drawerOpen && !viewing}{@render eventCue()}{/if}
                 {#if roomReaction && !popup && !drawerOpen && !viewing}
                   <div
@@ -1673,6 +1728,12 @@
               </div>
             </div>
           </section>
+          <DialogueDock
+            world={dialogueSnapshot.world}
+            targets={chatTargets}
+            busy={dialogueSnapshot.chatBusy}
+            onsend={sendChat}
+          />
         </div>
 
         <div class="column">
@@ -3744,6 +3805,66 @@
   }
   .workstation {
     position: relative;
+  }
+  .studio-bubbles {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    pointer-events: none;
+  }
+  .speech-bubble {
+    position: absolute;
+    left: 26%;
+    top: 28%;
+    max-width: min(210px, 46%);
+    padding: 7px 10px;
+    display: grid;
+    gap: 2px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--panel) 96%, transparent);
+    color: var(--panel-fg);
+    font: var(--font-body);
+    font-size: 12px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18);
+    animation: bubble-in 0.18s ease-out;
+  }
+  .speech-bubble strong {
+    font-size: 11px;
+    letter-spacing: 0.2px;
+  }
+  .speech-bubble.side-note {
+    left: auto;
+    right: 10px;
+    top: 10px;
+    max-width: min(200px, 44%);
+    border-left: 3px solid var(--accent);
+  }
+  .speech-bubble .local-tag {
+    justify-self: start;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    padding: 0 5px;
+    opacity: 0.85;
+  }
+  @keyframes bubble-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  main[data-reduced-motion="true"] .speech-bubble {
+    animation: none;
   }
   .monitor {
     position: absolute;
