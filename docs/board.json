@@ -2350,5 +2350,21 @@
     "status": "Done",
     "starter": "Shipped",
     "order": 135
+  },
+  {
+    "id": "HS-136",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Presentation",
+    "title": "Make the complete tycoon loop comfortable on phones",
+    "depends": [
+      "HS-135"
+    ],
+    "work": "Phone-only layout pass at max-width 760px: scrollable studio shell and compact stage, 44px controls, 16px inputs, full-height sheets for popups, journal, lab, archive and viewer, contained chatter sheet with focus/Escape, city header and bottom-sheet inspector, full-screen Wailer and management drawer sheet.",
+    "accept": "At 360x800 and 390x844 the full Early Bird loop (new save, pace, build, bug/decision, review/deliver, research, journal, chatter, Wailer, city property/inspector, management tabs, save/export) runs with no horizontal overflow, 44px targets (48px primary actions), 16px inputs, contained scrolling sheets and focus/Escape return; offline shows local lines with no /api/dialogue requests; desktop >=761px is unchanged.",
+    "area": "apps/game + tests",
+    "status": "Done",
+    "starter": "Shipped",
+    "order": 136
   }
 ]

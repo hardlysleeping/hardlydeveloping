@@ -55,7 +55,8 @@
       (!compact && focus && !station ? Math.min(378, width * 0.36) + 26 : 0),
   );
   const portHeight = $derived(
-    height - (compact && focus && !station ? Math.min(height * 0.49, 429) : 0),
+    height -
+      (compact && focus && !station ? Math.min(height * 0.68, height - 90) : 0),
   );
   const destination = $derived.by(() => {
     const overview = Math.min(portWidth / 942, (portHeight - 110) / 635);
@@ -719,12 +720,19 @@
       left: 10px;
       bottom: 12px;
     }
+    .place {
+      min-width: 44px;
+      min-height: 44px;
+    }
     .tools button {
-      height: 35px;
-      width: 36px;
+      height: 44px;
+      width: 44px;
+    }
+    .board button {
+      min-height: 44px;
     }
     .viewport:has(.active) .tools {
-      bottom: calc(min(49dvh, 429px) + 10px);
+      bottom: calc(68dvh + 10px);
     }
   }
   :global([data-reduced-motion="true"]) .change {

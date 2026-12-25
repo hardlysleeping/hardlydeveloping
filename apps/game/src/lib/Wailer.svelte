@@ -354,7 +354,7 @@
   :global(main[data-reduced-motion="true"]) .wailer-panel {
     animation: none;
   }
-  @media (max-width: 640px) {
+  @media (max-width: 760px) {
     .wailer-layer {
       justify-content: stretch;
     }
@@ -365,16 +365,39 @@
       box-shadow: none;
     }
     .wailer-head {
-      padding: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      align-items: center;
+      padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 12px;
+      background: var(--panel, #faf7e6);
+    }
+    .wailer-close {
+      width: 44px;
+      height: 44px;
+      min-width: 44px;
+      min-height: 44px;
+      font-size: 26px;
+    }
+    .wailer-tagline {
+      font-size: 13px;
     }
     .wailer-feed {
       padding: 10px;
+      gap: 8px;
     }
     .wailer-post {
       padding: 10px;
     }
+    .wailer-text {
+      font-size: 14px;
+    }
+    .wailer-local-tag {
+      font-size: 11px;
+    }
     .wailer-local-footer {
       padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+      font-size: 12px;
     }
   }
 </style>

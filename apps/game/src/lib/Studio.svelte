@@ -5887,4 +5887,332 @@
       gap: 3px;
     }
   }
+
+  /* Phone-comfort shell: scrollable studio composition, 44px touch targets, 16px inputs. */
+  @media (max-width: 760px) {
+    main.playing,
+    main.mapview {
+      --tap: 44px;
+      --phone-gutter: 12px;
+      --sheet-radius: 16px;
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+    .playing .wrap {
+      display: block;
+      height: auto;
+      min-height: 100dvh;
+      padding: 0 var(--phone-gutter) calc(16px + var(--safe-bottom));
+    }
+    .wrap > .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: calc(10px + env(safe-area-inset-top, 0px)) 0 6px;
+      align-items: center;
+    }
+    .mapview .wrap > .topbar {
+      padding-inline: var(--phone-gutter);
+      align-items: center;
+    }
+    .mapview .wrap .hud {
+      top: calc(68px + env(safe-area-inset-top, 0px));
+    }
+    .topbar .brand {
+      font-size: 18px;
+      letter-spacing: -1px;
+    }
+    .topbar .connected {
+      display: inline-block;
+      margin: 2px 0 0 1px;
+      font-size: 10px;
+      padding: 2px 6px;
+      vertical-align: middle;
+    }
+    .playing .top-actions {
+      width: 100%;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .playing .top-actions button,
+    .playing .top-actions button.ghost,
+    .mapview .top-actions button,
+    .mapview .top-actions button.ghost {
+      min-height: var(--tap);
+      padding: 8px 10px;
+      font-size: 12px;
+      border-width: 2px;
+    }
+    .mapview .top-actions {
+      gap: 6px;
+    }
+    .playing .hud {
+      position: static;
+      transform: none;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      width: 100%;
+      margin: 0 0 10px;
+    }
+    .playing .hud .stat {
+      height: auto;
+      min-height: var(--tap);
+      padding: 6px 10px;
+      flex: 1 1 auto;
+    }
+    .playing .hud .stat strong,
+    .playing .hud .stat:nth-child(2) span {
+      font-size: 14px;
+    }
+    .wrap > .notice,
+    .wrap > .error {
+      position: static;
+      transform: none;
+      width: auto;
+      max-width: 100%;
+      margin: 0 0 8px;
+      pointer-events: auto;
+    }
+    .playing .layout {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding: 0;
+      min-height: 0;
+    }
+    .playing .scene-card,
+    .playing .stage-shell,
+    .playing .workstation,
+    .playing .scene {
+      height: auto;
+      min-height: 0;
+    }
+    .playing .scene :global([data-renderer="stage"]) {
+      height: clamp(230px, 38dvh, 280px);
+    }
+    .playing .stage-anchor {
+      top: 8px;
+      min-height: var(--tap);
+      min-width: var(--tap);
+      padding: 8px;
+      gap: 0 4px;
+    }
+    .playing .stage-anchor:first-child {
+      left: 10px;
+    }
+    .playing .stage-anchor:last-child {
+      right: 10px;
+    }
+    .stage-anchor strong {
+      font-size: 11px;
+    }
+    .playing .stage-time {
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: calc(100% - 12px);
+      padding: 4px;
+      gap: 4px;
+      grid-template-columns: minmax(0, 1fr) 44px 44px minmax(0, 1fr) minmax(
+          0,
+          1fr
+        );
+    }
+    .playing .stage-time .chip,
+    .playing .stage-time button {
+      min-height: var(--tap);
+      padding: 4px 5px;
+      font-size: 11px;
+      line-height: 1.15;
+    }
+    .playing .desk-card,
+    .playing .desk-card.offer-mode,
+    .playing .desk-card.review-mode {
+      width: 100%;
+      max-height: none;
+      overflow: visible;
+      padding: 14px 12px;
+      gap: 10px;
+    }
+    .playing .desk-card.offer-mode,
+    .playing .desk-card.review-mode {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .playing .desk-card.review-mode {
+      display: flex;
+      align-items: stretch;
+    }
+    .review-mode > .sample {
+      flex: 0 0 auto;
+    }
+    .playing .desk-card h2 {
+      font-size: 21px;
+    }
+    .playing .desk-card p,
+    .playing .desk-card .small,
+    .review-mode > p {
+      font-size: 13px;
+    }
+    .playing .desk-card .go {
+      min-height: 48px;
+      padding: 10px 12px;
+      font-size: 15px;
+      width: 100%;
+    }
+    .playing .desk-card.review-mode > .go {
+      position: sticky;
+      bottom: calc(8px + var(--safe-bottom));
+      z-index: 2;
+      flex-shrink: 0;
+    }
+    .playing .caller .job-head button {
+      min-height: var(--tap);
+      padding: 8px 10px;
+      font-size: 13px;
+    }
+    .playing .terms .pace-picks button {
+      min-height: var(--tap);
+      padding: 8px 6px;
+      gap: 2px;
+    }
+    .playing .terms .pace-note,
+    .playing .caller .job-copy p,
+    .playing .start-job .hint {
+      font-size: 12px;
+    }
+    .playing input:not([type="checkbox"]):not([type="radio"]),
+    .playing select,
+    .playing textarea {
+      font-size: 16px;
+      min-height: var(--tap);
+    }
+    .playing .desk-card button:not(.go):not(.popup-backdrop) {
+      min-height: var(--tap);
+    }
+  }
+
+  /* Phone sheets: dialogs, popups and preview as contained bottom sheets. */
+  @media (max-width: 760px) {
+    .popup-layer {
+      align-items: flex-end;
+      justify-content: stretch;
+      padding: 0;
+    }
+    .stage-popup,
+    dialog.journal,
+    dialog.lab,
+    dialog.archive,
+    dialog.viewer {
+      position: fixed;
+      inset: auto 0 0 0;
+      margin: 0;
+      width: 100%;
+      max-width: 100vw;
+      min-width: 0;
+      max-height: min(92dvh, calc(100dvh - 8px));
+      overflow-y: auto;
+      border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+      padding: 14px 12px calc(16px + var(--safe-bottom));
+    }
+    .stage-popup {
+      border-radius: var(--sheet-radius) var(--sheet-radius) 0 0;
+      box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.3);
+    }
+    dialog.viewer {
+      height: auto;
+    }
+    dialog.viewer:has(.preview-stage) {
+      height: min(92dvh, calc(100dvh - 8px));
+      resize: none;
+    }
+    dialog.viewer.expanded {
+      inset: 0 0 0 0;
+      width: 100vw !important;
+      height: 100dvh !important;
+      max-height: 100dvh;
+      border-radius: 0;
+      padding: 12px 12px calc(12px + var(--safe-bottom));
+    }
+    .stage-popup > .popup-head,
+    dialog > .popup-head {
+      position: sticky;
+      top: 0;
+      z-index: 3;
+      align-items: center;
+      margin: -14px -12px 0;
+      padding: 10px 12px;
+      background: inherit;
+      border-bottom: 1px solid var(--line);
+    }
+    .stage-popup > .popup-live {
+      top: 0;
+      margin: -14px -12px 0;
+      padding: 6px 12px 0;
+    }
+    .stage-popup:has(> .popup-live) > .popup-head {
+      position: static;
+      margin: 0;
+      padding: 0;
+      border-bottom: 0;
+      background: transparent;
+    }
+    .stage-popup:has(.popup-live) {
+      scroll-padding-top: 96px;
+    }
+    .popup-head h2 {
+      font-size: 20px;
+    }
+    main dialog button,
+    .stage-popup button,
+    main dialog input:not([type="checkbox"]):not([type="radio"]),
+    main dialog select,
+    main dialog textarea {
+      min-height: var(--tap);
+    }
+    main dialog input:not([type="checkbox"]):not([type="radio"]),
+    main dialog select,
+    main dialog textarea,
+    .stage-popup input:not([type="checkbox"]):not([type="radio"]),
+    .stage-popup select,
+    .stage-popup textarea {
+      font-size: 16px;
+    }
+    .popup-head button,
+    dialog .popup-head button {
+      min-height: var(--tap);
+      padding: 8px 14px;
+      font-size: 13px;
+    }
+    .stage-popup .chip,
+    dialog .chip,
+    dialog .ghost,
+    .stage-popup .ghost {
+      font-size: 13px;
+      padding: 9px 12px;
+    }
+    .stage-popup p,
+    dialog p,
+    dialog li,
+    .stage-popup .small,
+    dialog .small {
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .optional label {
+      min-height: var(--tap);
+      font-size: 14px;
+    }
+    .lab {
+      padding: 14px 12px calc(16px + var(--safe-bottom));
+    }
+    .journal[open] {
+      display: block;
+    }
+    .journal[open] > * + * {
+      margin-top: 10px;
+    }
+    .journal .popup-head {
+      margin-bottom: 10px;
+    }
+  }
 </style>

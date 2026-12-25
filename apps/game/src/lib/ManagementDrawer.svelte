@@ -942,25 +942,94 @@
     outline: 3px solid var(--accent);
     outline-offset: 2px;
   }
-  @media (max-width: 520px) {
+  @media (max-width: 760px) {
     .drawer-layer {
       align-items: flex-end;
       justify-content: stretch;
     }
     .drawer {
       width: 100%;
-      height: min(88dvh, 100%);
+      height: auto;
+      max-height: min(92dvh, calc(100dvh - 8px));
       border-left: 0;
       border-top: 1px solid var(--line);
       border-radius: 16px 16px 0 0;
       box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.25);
-      padding: 14px;
+      padding: 14px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+      gap: 10px;
     }
     .drawer-head {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      flex-shrink: 0;
+      align-items: center;
       gap: 8px;
+      margin: -14px -12px 0;
+      padding: 10px 12px;
+      background: var(--bg);
+      border-bottom: 1px solid var(--line);
+    }
+    .drawer-tabs,
+    .drawer-panel {
+      flex-shrink: 0;
+    }
+    .drawer-head button {
+      min-height: 44px;
+      padding: 9px 14px;
+      font-size: 13px;
+    }
+    .drawer-tabs {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      overscroll-behavior: contain;
+      gap: 6px;
+      padding-bottom: 6px;
+      max-width: 100%;
+    }
+    .drawer-tabs button {
+      flex: 0 0 auto;
+      min-height: 44px;
+      padding: 9px 12px;
+      font-size: 13px;
+    }
+    .drawer button {
+      min-height: 44px;
+    }
+    .drawer button.chip,
+    .drawer button.tab {
+      min-height: 44px;
+      padding: 9px 12px;
+      font-size: 13px;
+    }
+    .drawer input:not([type="checkbox"]),
+    .drawer select,
+    .drawer textarea {
+      font-size: 16px;
+      min-height: 44px;
+      padding: 10px 12px;
+    }
+    .drawer p,
+    .drawer .small,
+    .panel-section p,
+    .mini-card p {
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    .drawer h2 {
+      font-size: 22px;
     }
     .summary-grid {
       grid-template-columns: 1fr;
+    }
+    .toggle {
+      min-height: 44px;
+      align-items: center;
+      padding: 8px 0;
+    }
+    .toggle input {
+      width: 22px;
+      height: 22px;
     }
   }
   @media (prefers-reduced-motion: reduce) {

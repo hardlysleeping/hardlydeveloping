@@ -1,7 +1,7 @@
 # HardlyDeveloping mobile playability — design
 
 - Date: 2026-12-24
-- Status: approved (Q6 A), implementation in progress
+- Status: implemented and verified (Q6 A), 2026-12-24
 - Size: project (phone layout across studio, sheets, city and dialogs)
 - Ticket: new card after HS-135 (proposal: HS-136)
 - Choice: Approach A, phone-comfort layout pass (Q5)
@@ -181,9 +181,9 @@ Anti-goals:
 
 ## Limits
 
-- Comfort is verified in Chromium at 360×800/390×844; Safari/iOS keyboard
-  behavior, notch safe areas and low-end GPUs need device confirmation and
-  are not claimed by this pass.
+- Comfort is verified in Chromium only, at 360×800 and 390×844 (plus
+  offline 360×800); Safari/iOS keyboard behavior, notch safe areas and
+  low-end GPUs need real-device confirmation and are not claimed by this pass.
 - The city map remains drag/click based with existing camera controls; no new
   pinch-zoom gesture is introduced.
 - Desktop remains the reference layout; narrow landscape phones over 760 px

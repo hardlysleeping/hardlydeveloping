@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import {
     parseChatInput,
     type DialogueChatTarget,
@@ -21,6 +21,8 @@
   let open = $state(true);
   let selectedId = $state("");
   let text = $state("");
+  let toggleEl = $state<HTMLButtonElement>();
+  let closeEl = $state<HTMLButtonElement>();
 
   const parsed = $derived(parseChatInput(text));
   const selected = $derived(
@@ -31,7 +33,7 @@
   onMount(() => {
     if (
       typeof window !== "undefined" &&
-      window.matchMedia("(max-width: 640px)").matches
+      window.matchMedia("(max-width: 760px)").matches
     ) {
       open = false;
     }
@@ -43,6 +45,35 @@
       selectedId = list[0]?.id ?? "";
     }
   });
+
+  function openDock() {
+    open = true;
+    void tick().then(() => closeEl?.focus());
+  }
+
+  function closeDock() {
+    if (!open) return;
+    open = false;
+    void tick().then(() => toggleEl?.focus());
+  }
+
+  function toggleDock() {
+    if (open) closeDock();
+    else openDock();
+  }
+
+  function handleDockKeydown(event: KeyboardEvent) {
+    if (event.key !== "Escape" || !open || event.defaultPrevented) return;
+    if (
+      typeof document !== "undefined" &&
+      document.querySelector(
+        "dialog[open], #management-drawer, .popup-layer, .wailer-layer",
+      )
+    )
+      return;
+    event.preventDefault();
+    closeDock();
+  }
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -57,13 +88,16 @@
   }
 </script>
 
+<svelte:window onkeydown={handleDockKeydown} />
+
 <section class="dock" class:open aria-label="Studio chatter dock">
   <button
     class="dock-toggle"
     type="button"
+    bind:this={toggleEl}
     aria-expanded={open}
-    aria-controls="studio-chatter-panel"
-    onclick={() => (open = !open)}
+    aria-controls={open ? "studio-chatter-panel" : undefined}
+    onclick={toggleDock}
   >
     <span class="dock-title">Studio chatter</span>
     <span class="dock-chevron" aria-hidden="true">{open ? "▾" : "▸"}</span>
@@ -73,8 +107,9 @@
       <button
         class="sheet-close"
         type="button"
+        bind:this={closeEl}
         aria-label="Close studio chatter"
-        onclick={() => (open = false)}
+        onclick={closeDock}
       >
         Close
       </button>
@@ -280,39 +315,76 @@
       align-items: center;
     }
   }
-  @media (max-width: 640px) {
+  @media (max-width: 760px) {
+    .dock-toggle {
+      min-height: 44px;
+      font-size: 14px;
+    }
     .dock.open .dock-toggle {
       border-bottom: 0;
       border-radius: calc(var(--radius-panel, 12px) - 1px);
     }
     .sheet-close {
       display: block;
-      justify-self: end;
-      min-height: 32px;
-      padding: 4px 10px;
+      align-self: flex-end;
+      flex-shrink: 0;
+      min-height: 44px;
+      min-width: 44px;
+      padding: 8px 14px;
       border: 1px solid var(--line, #89989066);
       border-radius: var(--radius-control, 9px);
       background: transparent;
       color: inherit;
-      font: 600 12px/1.2 system-ui;
+      font: 600 13px/1.2 system-ui;
       cursor: pointer;
     }
     .dock.open .dock-panel {
       position: fixed;
       left: 8px;
       right: 8px;
-      bottom: 8px;
+      bottom: calc(8px + env(safe-area-inset-bottom, 0px));
       z-index: 60;
-      max-height: 62dvh;
-      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      max-height: min(78dvh, calc(100dvh - 16px));
+      overflow: hidden;
+      padding: 10px 12px calc(12px + env(safe-area-inset-bottom, 0px));
       background: var(--panel, #faf7e6);
       color: var(--panel-fg, #173434);
       border: 1px solid var(--line, #89989066);
-      border-radius: 14px;
-      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+      border-radius: 16px;
+      box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.28);
     }
     .dock.open .dock-panel .log {
+      flex: 1 1 auto;
+      min-height: 0;
       max-height: none;
+      overflow-y: auto;
+    }
+    .dock.open .dock-panel .composer {
+      flex-shrink: 0;
+      gap: 8px;
+    }
+    .dock.open .dock-panel .line {
+      font-size: 14px;
+    }
+    .dock.open .dock-panel .empty {
+      font-size: 13px;
+    }
+    .dock.open .dock-panel .local-tag {
+      font-size: 11px;
+    }
+    .dock.open .dock-panel select,
+    .dock.open .dock-panel input {
+      font-size: 16px;
+      min-height: 44px;
+      padding: 9px 10px;
+    }
+    .dock.open .dock-panel .composer button {
+      min-height: 44px;
+      font-size: 14px;
+      padding: 10px 14px;
     }
   }
 </style>

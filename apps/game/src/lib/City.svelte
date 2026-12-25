@@ -784,43 +784,112 @@
   @media (max-width: 760px) {
     header {
       left: 10px;
-      top: 10px;
+      top: calc(110px + env(safe-area-inset-top, 0px));
       gap: 5px;
+      max-width: calc(100vw - 20px);
     }
     header strong {
-      font-size: 20px;
+      font-size: 21px;
       -webkit-text-stroke-width: 3px;
     }
     header span {
-      font-size: 10px;
-      padding: 2px 4px;
+      font-size: 11px;
+      padding: 3px 6px;
+      max-width: calc(100vw - 20px);
+    }
+    header .wailer-city-toggle {
+      min-height: 44px;
+      min-width: 44px;
+      padding: 9px 12px;
+      font-size: 13px;
     }
     aside {
+      position: fixed;
+      inset: auto 0 0 0;
       top: auto;
-      bottom: 6px;
-      left: 6px;
-      width: calc(100% - 12px);
-      max-height: min(49dvh, 429px);
-      padding: 12px;
-      gap: 6px;
+      right: 0;
+      left: 0;
+      bottom: 0;
+      z-index: 12;
+      width: 100%;
+      max-height: min(68dvh, calc(100dvh - 90px));
+      padding: 14px 12px
+        calc(16px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+      gap: 10px;
+      border-radius: 16px 16px 0 0;
+      border-bottom: 0;
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      box-shadow: 0 -12px 40px #20264942;
+    }
+    aside .close {
+      width: 44px;
+      height: 44px;
+      min-height: 44px;
+      font-size: 26px;
+      padding: 0;
+    }
+    aside > small:first-of-type {
+      padding-right: 52px;
+      font-size: 12px;
+    }
+    aside h2 {
+      font-size: 22px;
+    }
+    aside p {
+      font-size: 13px;
+      line-height: 1.4;
+    }
+    aside small,
+    aside label {
+      font-size: 13px;
+    }
+    aside input,
+    aside select {
+      font-size: 16px;
+      min-height: 44px;
+      padding: 10px 12px;
+    }
+    aside button,
+    .job button {
+      min-height: 44px;
+    }
+    aside > button:not(.close),
+    .job button {
+      width: 100%;
+      padding: 10px 12px;
+      font-size: 14px;
+    }
+    .fields {
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .fields button {
+      min-height: 44px;
+      padding: 8px;
     }
     aside > p {
-      font-size: 12px;
+      font-size: 13px;
     }
     footer {
-      bottom: 12px;
-      right: 10px;
-      left: 136px;
+      bottom: calc(12px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+      right: 12px;
+      left: 12px;
+      justify-content: stretch;
     }
     footer button {
-      font-size: 12px;
-      padding: 8px;
+      flex: 1 1 100%;
+      width: 100%;
+      min-height: 48px;
+      font-size: 14px;
+      padding: 10px 12px;
     }
     .job {
-      padding: 8px;
+      padding: 10px;
+      gap: 8px;
     }
     .trend {
-      max-height: 40px;
+      max-height: 54px;
     }
   }
 </style>
