@@ -4,9 +4,15 @@ import {
   type Server,
   type ServerResponse,
 } from "node:http";
+import { createHash } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  BundleError,
+  MAX_COMPRESSED_BYTES,
+  decodeProfileBundle,
+} from "../../../packages/persistence/src/codec.ts";
 import {
   hashPassword,
   hashToken,
@@ -20,6 +26,8 @@ import { readStatic, staticHeaders } from "../../gateway/src/static.ts";
 const SESSION_COOKIE = "hd_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_BODY_BYTES = 32 * 1024;
+const PROFILE_NAME_MAX_LENGTH = 80;
+const PROFILE_ROUTE = /^\/api\/profiles\/([^/]+)(\/sync)?$/;
 const PASSWORD_MIN_LENGTH = 10;
 const PASSWORD_MAX_LENGTH = 200;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -160,6 +168,23 @@ function readBody(req: IncomingMessage, limit: number): Promise<BodyRead> {
 
 function isValidEmail(email: string): boolean {
   return email.length <= 254 && EMAIL_PATTERN.test(email);
+}
+
+function parseProfileName(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (trimmed.length < 1 || trimmed.length > PROFILE_NAME_MAX_LENGTH)
+    return undefined;
+  return trimmed;
+}
+
+function parseBaseRevision(value: string | undefined): number | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 0) return undefined;
+  return parsed;
 }
 
 function isUniqueEmailError(error: unknown): boolean {
@@ -303,6 +328,18 @@ export function createCloudServer(
       return null;
     }
     return parsed as Record<string, unknown>;
+  };
+
+  const readOptionalJson = async (
+    req: IncomingMessage,
+    res: ServerResponse,
+  ): Promise<boolean> => {
+    const contentTypeHeader = req.headers["content-type"];
+    if (typeof contentTypeHeader !== "string" || !contentTypeHeader.trim()) {
+      req.resume();
+      return true;
+    }
+    return (await readJson(req, res)) !== null;
   };
 
   const currentUser = (req: IncomingMessage) => {
@@ -545,6 +582,226 @@ export function createCloudServer(
         "Set-Cookie": clearSessionCookie(secure),
       });
       res.end();
+      return;
+    }
+
+    if (path === "/api/profiles") {
+      if (method !== "GET" && method !== "POST") {
+        sendError(res, 405, "method_not_allowed", "Method not allowed.");
+        return;
+      }
+      const user = currentUser(req);
+      if (!user) {
+        req.resume();
+        sendError(res, 401, "unauthorized", "Not signed in.");
+        return;
+      }
+      if (method === "GET") {
+        replyJson(res, 200, { profiles: store.listProfiles(user.id) });
+        return;
+      }
+      if (!requireOrigin(req, res)) return;
+      const body = await readJson(req, res);
+      if (!body) return;
+      const name = parseProfileName(body.name);
+      if (!name) {
+        sendError(
+          res,
+          400,
+          "invalid_name",
+          "Profile name must be 1 to 80 characters.",
+        );
+        return;
+      }
+      replyJson(res, 201, store.createProfile(user.id, name, now()));
+      return;
+    }
+
+    const profileMatch = PROFILE_ROUTE.exec(path);
+    if (profileMatch) {
+      const profileId = profileMatch[1] ?? "";
+      const isSync = profileMatch[2] === "/sync";
+      const user = currentUser(req);
+      if (!user) {
+        req.resume();
+        sendError(res, 401, "unauthorized", "Not signed in.");
+        return;
+      }
+
+      if (isSync) {
+        if (method === "GET") {
+          const snapshot = store.getSync(user.id, profileId);
+          if (!snapshot || snapshot.revision <= 0) {
+            sendError(res, 404, "not_found", "Profile sync not found.");
+            return;
+          }
+          res.writeHead(200, {
+            "Content-Type": "application/gzip",
+            "Content-Length": String(snapshot.payload.byteLength),
+            "Cache-Control": "no-store",
+            "X-Hardly-Revision": String(snapshot.revision),
+          });
+          res.end(Buffer.from(snapshot.payload));
+          return;
+        }
+        if (method !== "PUT") {
+          sendError(res, 405, "method_not_allowed", "Method not allowed.");
+          return;
+        }
+        if (!requireOrigin(req, res)) return;
+        const profile = store.getProfile(user.id, profileId);
+        if (!profile) {
+          req.resume();
+          sendError(res, 404, "not_found", "Profile not found.");
+          return;
+        }
+        const contentTypeHeader = req.headers["content-type"];
+        const contentType =
+          typeof contentTypeHeader === "string"
+            ? (contentTypeHeader.split(";")[0]?.trim().toLowerCase() ?? "")
+            : "";
+        if (contentType !== "application/gzip") {
+          req.resume();
+          sendError(
+            res,
+            415,
+            "unsupported_media_type",
+            "Content-Type must be application/gzip.",
+          );
+          return;
+        }
+        const baseHeader = req.headers["x-hardly-base-revision"];
+        const baseRevision = parseBaseRevision(
+          Array.isArray(baseHeader) ? baseHeader[0] : baseHeader,
+        );
+        if (baseRevision === undefined) {
+          req.resume();
+          sendError(
+            res,
+            400,
+            "invalid_base_revision",
+            "X-Hardly-Base-Revision must be a non-negative integer.",
+          );
+          return;
+        }
+        const result = await readBody(req, MAX_COMPRESSED_BYTES);
+        if (!result.ok) {
+          if (result.code === "too_large") {
+            sendError(
+              res,
+              413,
+              "bundle_too_large",
+              "Profile bundle exceeds the hosted size limit.",
+            );
+          } else {
+            sendError(
+              res,
+              400,
+              "invalid_request",
+              "Could not read request body.",
+            );
+          }
+          return;
+        }
+        const payload = new Uint8Array(result.body);
+        try {
+          decodeProfileBundle(payload);
+        } catch (error) {
+          if (error instanceof BundleError) {
+            if (error.code === "too_large") {
+              sendError(
+                res,
+                413,
+                "bundle_too_large",
+                "Profile bundle exceeds the hosted size limit.",
+              );
+            } else {
+              sendError(
+                res,
+                400,
+                "invalid_bundle",
+                "Profile bundle is invalid.",
+              );
+            }
+            return;
+          }
+          throw error;
+        }
+        const sha256 = createHash("sha256").update(result.body).digest("hex");
+        const put = store.putSync(
+          user.id,
+          profileId,
+          baseRevision,
+          payload,
+          sha256,
+          payload.byteLength,
+          now(),
+        );
+        if (!put.ok) {
+          if (put.revision < 0) {
+            sendError(res, 404, "not_found", "Profile not found.");
+            return;
+          }
+          replyJson(res, 409, {
+            error: {
+              code: "revision_conflict",
+              message: "Profile revision does not match the base revision.",
+            },
+            revision: put.revision,
+          });
+          return;
+        }
+        const summary = store.getProfile(user.id, profileId);
+        if (!summary) {
+          sendError(res, 404, "not_found", "Profile not found.");
+          return;
+        }
+        replyJson(res, 200, summary, {
+          "X-Hardly-Revision": String(put.revision),
+        });
+        return;
+      }
+
+      if (method === "PATCH") {
+        if (!requireOrigin(req, res)) return;
+        const body = await readJson(req, res);
+        if (!body) return;
+        const name = parseProfileName(body.name);
+        if (!name) {
+          sendError(
+            res,
+            400,
+            "invalid_name",
+            "Profile name must be 1 to 80 characters.",
+          );
+          return;
+        }
+        if (!store.renameProfile(user.id, profileId, name, now())) {
+          sendError(res, 404, "not_found", "Profile not found.");
+          return;
+        }
+        const summary = store.getProfile(user.id, profileId);
+        if (!summary) {
+          sendError(res, 404, "not_found", "Profile not found.");
+          return;
+        }
+        replyJson(res, 200, summary);
+        return;
+      }
+
+      if (method === "DELETE") {
+        if (!requireOrigin(req, res)) return;
+        if (!(await readOptionalJson(req, res))) return;
+        if (!store.deleteProfile(user.id, profileId)) {
+          sendError(res, 404, "not_found", "Profile not found.");
+          return;
+        }
+        res.writeHead(204, { "Cache-Control": "no-store" });
+        res.end();
+        return;
+      }
+
+      sendError(res, 405, "method_not_allowed", "Method not allowed.");
       return;
     }
 
