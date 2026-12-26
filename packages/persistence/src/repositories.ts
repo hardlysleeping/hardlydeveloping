@@ -34,7 +34,15 @@ import {
   type StudioOffer,
   type StudioState,
 } from "../../core/src/studio.ts";
-import type { HardlyDatabase, StoredSave, StoredStudioSave } from "./db.ts";
+import {
+  DEFAULT_PROFILE_ID,
+  defaultSaveName,
+  type HardlyDatabase,
+  type StoredArtifact,
+  type StoredArtifactVersion,
+  type StoredSave,
+  type StoredStudioSave,
+} from "./db.ts";
 
 /** Raw API keys and secrets must never enter local saves or backups. */
 const SECRET_KEY_PATTERN =
@@ -77,6 +85,22 @@ const DEFAULT_PACKS: ActivePack[] = [
 
 function clone<T>(value: T): T {
   return structuredClone(value);
+}
+
+function normalizedProfileId(row: { profileId?: string }): string {
+  return row.profileId ?? DEFAULT_PROFILE_ID;
+}
+
+function toArtifactRecord(row: StoredArtifact): ArtifactRecord {
+  const { profileId: _profileId, ...clean } = row;
+  return clone(clean) as ArtifactRecord;
+}
+
+function toArtifactVersionRecord(
+  row: StoredArtifactVersion,
+): ArtifactVersionRecord {
+  const { profileId: _profileId, ...clean } = row;
+  return clone(clean) as ArtifactVersionRecord;
 }
 
 function toSaveRecord(row: SaveRecord): SaveRecord {
@@ -218,9 +242,11 @@ export class GameRepository {
 
 export class PortfolioRepository {
   private readonly db: HardlyDatabase;
+  private readonly profileId: string;
 
-  constructor(db: HardlyDatabase) {
+  constructor(db: HardlyDatabase, profileId = DEFAULT_PROFILE_ID) {
     this.db = db;
+    this.profileId = profileId;
   }
 
   async addArtifact(artifact: ArtifactRecord): Promise<ArtifactRecord> {
@@ -229,7 +255,11 @@ export class PortfolioRepository {
     await this.db.transaction("rw", this.db.artifacts, async () => {
       if (await this.db.artifacts.get(parsed.id))
         throw Error(`Artifact ${parsed.id} already exists`);
-      await this.db.artifacts.add(clone(parsed));
+      const stored: StoredArtifact = {
+        ...clone(parsed),
+        profileId: this.profileId,
+      };
+      await this.db.artifacts.add(clone(stored));
     });
     return clone(parsed);
   }
@@ -248,12 +278,21 @@ export class PortfolioRepository {
       [this.db.artifacts, this.db.versions],
       async () => {
         const artifact = await this.db.artifacts.get(parsed.artifactId);
-        if (!artifact) throw Error(`Artifact ${parsed.artifactId} not found`);
+        if (!artifact || normalizedProfileId(artifact) !== this.profileId)
+          throw Error(`Artifact ${parsed.artifactId} not found`);
         if (await this.db.versions.get(parsed.id))
           throw Error(`Version ${parsed.id} already exists`);
-        await this.db.versions.add(clone(parsed));
+        const storedVersion: StoredArtifactVersion = {
+          ...clone(parsed),
+          profileId: this.profileId,
+        };
+        await this.db.versions.add(clone(storedVersion));
         await this.db.artifacts.put(
-          clone({ ...artifact, latestVersionId: parsed.id }),
+          clone({
+            ...artifact,
+            profileId: normalizedProfileId(artifact),
+            latestVersionId: parsed.id,
+          }),
         );
       },
     );
@@ -262,20 +301,28 @@ export class PortfolioRepository {
 
   async getArtifact(id: string): Promise<ArtifactRecord | undefined> {
     const row = await this.db.artifacts.get(id);
-    return row ? clone(row) : undefined;
+    if (!row || normalizedProfileId(row) !== this.profileId) return undefined;
+    return toArtifactRecord(row);
   }
 
   async listArtifacts(): Promise<ArtifactRecord[]> {
-    return clone(await this.db.artifacts.orderBy("id").toArray());
+    const rows = await this.db.artifacts.orderBy("id").toArray();
+    return rows
+      .filter((row) => normalizedProfileId(row) === this.profileId)
+      .map(toArtifactRecord);
   }
 
   async getVersion(id: string): Promise<ArtifactVersionRecord | undefined> {
     const row = await this.db.versions.get(id);
-    return row ? clone(row) : undefined;
+    if (!row || normalizedProfileId(row) !== this.profileId) return undefined;
+    return toArtifactVersionRecord(row);
   }
 
   async listVersions(): Promise<ArtifactVersionRecord[]> {
-    return clone(await this.db.versions.orderBy("id").toArray());
+    const rows = await this.db.versions.orderBy("id").toArray();
+    return rows
+      .filter((row) => normalizedProfileId(row) === this.profileId)
+      .map(toArtifactVersionRecord);
   }
 }
 
@@ -353,6 +400,18 @@ function migratedStudioRow(row: StoredStudioSave): StoredStudioSave {
   return { ...row, studio: migrateStudioState(row.studio) };
 }
 
+function normalizeStudioRow(row: StoredStudioSave): StoredStudioSave {
+  const withProfile: StoredStudioSave =
+    row.profileId === undefined
+      ? { ...row, profileId: DEFAULT_PROFILE_ID }
+      : row;
+  const withName: StoredStudioSave =
+    withProfile.name === undefined
+      ? { ...withProfile, name: defaultSaveName(withProfile.id) }
+      : withProfile;
+  return migratedStudioRow(withName);
+}
+
 function toStudioSnapshot(row: StoredStudioSave): StudioSnapshot {
   const migrated = migratedStudioRow(row);
   const studio = migrateStudioState(migrated.studio);
@@ -379,9 +438,11 @@ function toStudioSnapshot(row: StoredStudioSave): StudioSnapshot {
  */
 export class StudioRepository {
   private readonly db: HardlyDatabase;
+  private readonly profileId: string;
 
-  constructor(db: HardlyDatabase) {
+  constructor(db: HardlyDatabase, profileId = DEFAULT_PROFILE_ID) {
     this.db = db;
+    this.profileId = profileId;
   }
 
   async createSave(input: CreateStudioSaveInput): Promise<StudioSnapshot> {
@@ -438,6 +499,8 @@ export class StudioRepository {
         updatedAt,
         studio,
         actions: [],
+        profileId: this.profileId,
+        name: defaultSaveName(saveId),
       };
       await this.db.studioSaves.add(clone(row));
       return toStudioSnapshot(row);
@@ -451,11 +514,13 @@ export class StudioRepository {
   ): Promise<StudioSnapshot> {
     return this.db.transaction("rw", this.db.studioSaves, async () => {
       const row = await this.db.studioSaves.get(saveId);
-      if (!row) throw Error(`Studio save ${saveId} not found`);
-      const current = toStudioSnapshot(row);
+      if (!row || normalizedProfileId(row) !== this.profileId)
+        throw Error(`Studio save ${saveId} not found`);
+      const normalized = normalizeStudioRow(row);
+      const current = toStudioSnapshot(normalized);
       const result = reduceStudio(current.studio, action, offers);
       if (!result.ok) throw Error(result.error.message);
-      return this.commitNext(row, result.state, clone(action));
+      return this.commitNext(normalized, result.state, clone(action));
     });
   }
 
@@ -504,21 +569,37 @@ export class StudioRepository {
       [this.db.studioSaves, this.db.artifacts, this.db.versions],
       async () => {
         const row = await this.db.studioSaves.get(saveId);
-        if (!row) throw Error(`Studio save ${saveId} not found`);
-        const current = toStudioSnapshot(row);
+        if (!row || normalizedProfileId(row) !== this.profileId)
+          throw Error(`Studio save ${saveId} not found`);
+        const normalized = normalizeStudioRow(row);
+        const current = toStudioSnapshot(normalized);
         const result = reduceStudio(current.studio, action, offers);
         if (!result.ok) throw Error(result.error.message);
         if (await this.db.artifacts.get(artifact.id))
           throw Error(`Artifact ${artifact.id} already exists`);
         if (await this.db.versions.get(version.id))
           throw Error(`Version ${version.id} already exists`);
-        await this.db.artifacts.add(clone(artifact));
-        await this.db.versions.add(clone(version));
-        if (alternative) await this.db.versions.add(clone(alternative));
+        const storedArtifact: StoredArtifact = {
+          ...artifact,
+          profileId: this.profileId,
+        };
+        const storedVersion: StoredArtifactVersion = {
+          ...version,
+          profileId: this.profileId,
+        };
+        await this.db.artifacts.add(clone(storedArtifact));
+        await this.db.versions.add(clone(storedVersion));
+        if (alternative)
+          await this.db.versions.add(
+            clone({
+              ...alternative,
+              profileId: this.profileId,
+            } as StoredArtifactVersion),
+          );
         await this.db.artifacts.put(
-          clone({ ...artifact, latestVersionId: version.id }),
+          clone({ ...storedArtifact, latestVersionId: version.id }),
         );
-        return this.commitNext(row, result.state, clone(action));
+        return this.commitNext(normalized, result.state, clone(action));
       },
     );
   }
@@ -547,6 +628,8 @@ export class StudioRepository {
       updatedAt: (row.updatedAt ?? 0) + 1,
       studio: clone(nextState),
       actions: [...clone(row.actions), action],
+      profileId: row.profileId ?? DEFAULT_PROFILE_ID,
+      name: row.name ?? defaultSaveName(row.id),
     };
     await this.db.studioSaves.put(clone(nextRow));
     return toStudioSnapshot(nextRow);
@@ -555,32 +638,37 @@ export class StudioRepository {
   async getSave(saveId: string): Promise<StudioSnapshot | undefined> {
     return this.db.transaction("rw", this.db.studioSaves, async () => {
       const row = await this.db.studioSaves.get(saveId);
-      if (!row) return undefined;
-      const migrated = migratedStudioRow(row);
-      if (migrated !== row) await this.db.studioSaves.put(clone(migrated));
-      return toStudioSnapshot(migrated);
+      if (!row || normalizedProfileId(row) !== this.profileId) return undefined;
+      const normalized = normalizeStudioRow(row);
+      if (normalized !== row) await this.db.studioSaves.put(clone(normalized));
+      return toStudioSnapshot(normalized);
     });
   }
 
   async listSaves(): Promise<StudioSnapshot[]> {
     return this.db.transaction("rw", this.db.studioSaves, async () => {
       const rows = await this.db.studioSaves.toArray();
-      const migratedRows: StoredStudioSave[] = [];
+      const matched: StoredStudioSave[] = [];
       for (const row of rows) {
-        const migrated = migratedStudioRow(row);
-        if (migrated !== row) await this.db.studioSaves.put(clone(migrated));
-        migratedRows.push(migrated);
+        if (normalizedProfileId(row) !== this.profileId) continue;
+        const normalized = normalizeStudioRow(row);
+        if (normalized !== row)
+          await this.db.studioSaves.put(clone(normalized));
+        matched.push(normalized);
       }
-      migratedRows.sort(
+      matched.sort(
         (a, b) =>
           (a.updatedAt ?? 0) - (b.updatedAt ?? 0) || a.id.localeCompare(b.id),
       );
-      return migratedRows.map(toStudioSnapshot);
+      return matched.map(toStudioSnapshot);
     });
   }
 
   async listArtifactVersions(): Promise<ArtifactVersionRecord[]> {
-    return clone(await this.db.versions.orderBy("id").toArray());
+    const rows = await this.db.versions.orderBy("id").toArray();
+    return rows
+      .filter((row) => normalizedProfileId(row) === this.profileId)
+      .map(toArtifactVersionRecord);
   }
 }
 
