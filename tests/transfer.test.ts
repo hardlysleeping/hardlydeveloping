@@ -302,6 +302,112 @@ test("decoder rejects wrong format/version, extra actions, secrets, oversize and
   );
 });
 
+test("decodeSaveFile wraps validation failures in BundleError", () => {
+  const { snapshot, artifact, version } = fixtureRecords();
+  const valid: SaveFile = {
+    format: SAVE_FORMAT,
+    version: FORMAT_VERSION,
+    snapshot,
+    artifacts: [artifact],
+    versions: [version],
+  };
+  assert.throws(
+    () =>
+      decodeSaveFile(
+        encodeRaw({
+          ...valid,
+          snapshot: {
+            ...snapshot,
+            save: { ...snapshot.save, actions: [] },
+          },
+        }),
+      ),
+    (error: unknown) =>
+      error instanceof BundleError && error.code === "invalid_bundle",
+  );
+  assert.throws(
+    () =>
+      decodeSaveFile(
+        encodeRaw({
+          ...valid,
+          snapshot: {
+            ...snapshot,
+            save: { ...snapshot.save, api_key: "x" },
+          },
+        }),
+      ),
+    (error: unknown) =>
+      error instanceof BundleError &&
+      error.code === "invalid_bundle" &&
+      /secret/i.test(error.message),
+  );
+});
+
+test("import save rejects dangling artifact owner and parent references", async () => {
+  const db = await openDb("import-save-dangling");
+  try {
+    const profiles = new ProfileRepository(db);
+    const profile = await profiles.ensureDefault();
+    const transfer = new DataTransferRepository(db);
+    const records = structuredClone(fixtureRecords());
+
+    const danglingOwner: SaveFile = {
+      format: SAVE_FORMAT,
+      version: FORMAT_VERSION,
+      snapshot: records.snapshot,
+      artifacts: [{ ...records.artifact, ownerSaveId: "save_missing" }],
+      versions: [records.version],
+    };
+    await assert.rejects(
+      () => transfer.importSave(profile.id, encodeSaveFile(danglingOwner)),
+      /invalid|owner|missing|reference/i,
+    );
+    assert.deepEqual(await counts(db), {
+      profiles: 1,
+      saves: 0,
+      artifacts: 0,
+      versions: 0,
+    });
+
+    const beforeProfile = await profiles.get(profile.id);
+    const danglingParent: SaveFile = {
+      format: SAVE_FORMAT,
+      version: FORMAT_VERSION,
+      snapshot: records.snapshot,
+      artifacts: [{ ...records.artifact, parentArtifactId: "art_missing" }],
+      versions: [records.version],
+    };
+    await assert.rejects(
+      () => transfer.importSave(profile.id, encodeSaveFile(danglingParent)),
+      /invalid|parent|missing|reference/i,
+    );
+    assert.deepEqual(await counts(db), {
+      profiles: 1,
+      saves: 0,
+      artifacts: 0,
+      versions: 0,
+    });
+    assert.equal(
+      (await profiles.get(profile.id))?.updatedAt,
+      beforeProfile?.updatedAt,
+    );
+
+    const accepted = await transfer.importSave(
+      profile.id,
+      encodeSaveFile({
+        format: SAVE_FORMAT,
+        version: FORMAT_VERSION,
+        snapshot: records.snapshot,
+        artifacts: [records.artifact],
+        versions: [records.version],
+      }),
+    );
+    assert.equal(accepted.id, "save_main");
+  } finally {
+    await cleanup(db);
+  }
+});
+
 test("import save remaps colliding save id, reuses identical records and rolls back failures", async () => {
   const db = await openDb("import-save");
   try {

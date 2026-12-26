@@ -532,7 +532,9 @@ export function decodeSaveFile(
   bytes: Uint8Array,
   limits?: BundleLimits,
 ): SaveFile {
-  return validateParsedSaveFile(decodeEnvelope(bytes, limits));
+  return asBundleError(() =>
+    validateParsedSaveFile(decodeEnvelope(bytes, limits)),
+  );
 }
 
 export function decodeProfileBundle(

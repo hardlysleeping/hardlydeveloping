@@ -367,6 +367,36 @@ export class DataTransferRepository {
         const existingArtifacts = new Map(
           existingArtifactRows.map((row) => [row.id, row]),
         );
+        const targetProfileSaveIds = new Set(
+          existingSaves
+            .filter((row) => normalizedProfileId(row) === profileId)
+            .map((row) => row.id),
+        );
+        targetProfileSaveIds.add(newSaveId);
+        const availableArtifactIds = new Set([
+          ...existingArtifactRows
+            .filter((row) => normalizedProfileId(row) === profileId)
+            .map((row) => row.id),
+          ...rewrittenArtifacts.map((artifact) => artifact.id),
+        ]);
+        for (const artifact of rewrittenArtifacts) {
+          if (
+            artifact.ownerSaveId !== null &&
+            !targetProfileSaveIds.has(artifact.ownerSaveId)
+          )
+            throw new BundleError(
+              "invalid_bundle",
+              `invalid import: artifact ${artifact.id} references missing owner save ${artifact.ownerSaveId}`,
+            );
+          if (
+            artifact.parentArtifactId !== null &&
+            !availableArtifactIds.has(artifact.parentArtifactId)
+          )
+            throw new BundleError(
+              "invalid_bundle",
+              `invalid import: artifact ${artifact.id} references missing parent artifact ${artifact.parentArtifactId}`,
+            );
+        }
         const artifactsToInsert: StoredArtifact[] = [];
         for (const artifact of rewrittenArtifacts) {
           const existing = existingArtifacts.get(artifact.id);
