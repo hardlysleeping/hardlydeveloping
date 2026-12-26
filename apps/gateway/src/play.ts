@@ -22,6 +22,7 @@ import {
   buildDialogueProviderCall,
   parseDialogueProviderResponse,
 } from "./dialogue.ts";
+import { readStatic, staticHeaders } from "./static.ts";
 
 function studioRequest(req: IncomingMessage, origin: string, session: string) {
   return (
@@ -89,27 +90,23 @@ export function playServer(
     if (!origin || req.headers.host !== origin.slice(7))
       return reply(403, { error: "Local access only" });
     const path = req.url?.split("?")[0] ?? "";
-    if (
-      req.method === "GET" &&
-      (path === "/" || /^\/_astro\/[a-zA-Z0-9_.-]+\.(js|css)$/.test(path))
-    ) {
-      try {
-        const html = path === "/";
-        const body = await readFile(
-          "apps/game/dist" + (html ? "/index.html" : path),
-          "utf8",
-        );
-        res.setHeader(
-          "Content-Type",
-          (html
-            ? "text/html"
-            : path.endsWith(".js")
-              ? "text/javascript"
-              : "text/css") + "; charset=utf-8",
-        );
-        res.end(
-          html && key
-            ? body.replace(
+    if (req.method === "GET" && !path.startsWith("/api/")) {
+      const file = await readStatic("apps/game/dist", path);
+      if (!file) {
+        reply(404, {
+          error: path === "/" ? "Build the game first" : "Not found",
+        });
+        return;
+      }
+      res.setHeader("Content-Type", file.contentType);
+      for (const [name, value] of Object.entries(staticHeaders(path)))
+        res.setHeader(name, value);
+      const html = path === "/";
+      res.end(
+        html && key
+          ? file.body
+              .toString("utf8")
+              .replace(
                 "</head>",
                 '<meta name="studio-session" content="' +
                   session +
@@ -117,11 +114,8 @@ export function playServer(
                   (harnessEndpoint ? "Manifest" : "DeepSeek") +
                   '"></head>',
               )
-            : body,
-        );
-      } catch {
-        reply(404, { error: "Build the game first" });
-      }
+          : file.body,
+      );
       return;
     }
     const dialogueRoute = path === "/api/dialogue";

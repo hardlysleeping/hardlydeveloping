@@ -849,6 +849,8 @@
   });
 
   onMount(() => {
+    if (import.meta.env.PROD && "serviceWorker" in navigator)
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
     provider =
       document.querySelector<HTMLMetaElement>('meta[name="studio-provider"]')
         ?.content === "Manifest"

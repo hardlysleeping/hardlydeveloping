@@ -11,7 +11,7 @@
     "play:manifest": "node apps/gateway/src/play.ts --manifest",
     "play": "node apps/gateway/src/play.ts",
     "dev": "astro dev --root apps/game",
-    "build": "astro build --root apps/game",
+    "build": "node tools/build-pwa.ts && astro build --root apps/game && node tools/build-sw.ts",
     "demo": "node tools/demo.ts",
     "generate": "node tools/generate.ts",
     "check": "tsc --noEmit",
