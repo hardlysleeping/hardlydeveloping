@@ -1,0 +1,961 @@
+import "fake-indexeddb/auto";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { studioOffers } from "../extensions/base/offers.ts";
+import {
+  DataTransferRepository,
+  HardlyDatabase,
+  ProfileRepository,
+  StudioRepository,
+  decodeProfileBundle,
+} from "../packages/persistence/src/index.ts";
+import type {
+  ArtifactRecord,
+  ArtifactVersionRecord,
+} from "../packages/contracts/src/index.ts";
+import {
+  readActiveProfileId,
+  writeActiveProfileId,
+} from "../apps/game/src/lib/profiles.ts";
+import {
+  openWorkspace,
+  renameSave,
+  switchWorkspace,
+} from "../apps/game/src/lib/workspace.ts";
+import {
+  SYNC_DEBOUNCE_MS,
+  SYNC_PERIOD_MS,
+  SyncEngine,
+  SyncError,
+  clearCloudCache,
+  createFreshCloudProfile,
+  createHttpTransport,
+  dirtyCloudProfiles,
+  promoteProfileToCloud,
+  reconcileOnLogin,
+  replaceProfileFromBundle,
+  type AuthUser,
+  type CloudProfileSummary,
+  type SyncTransport,
+} from "../apps/game/src/lib/sync.ts";
+
+const offers = studioOffers();
+
+let dbCounter = 0;
+function uniqueName(label: string): string {
+  return `hd-sync-${label}-${process.pid}-${Date.now()}-${++dbCounter}`;
+}
+
+async function openDb(label: string): Promise<HardlyDatabase> {
+  const db = new HardlyDatabase(uniqueName(label));
+  await db.open();
+  return db;
+}
+
+async function cleanup(db: HardlyDatabase): Promise<void> {
+  db.close();
+  await db.delete();
+}
+
+type RemoteProfile = {
+  summary: CloudProfileSummary;
+  bytes: Uint8Array | null;
+};
+
+class FakeBackend {
+  user: AuthUser | null = { id: "usr_1", email: "player@example.com" };
+  profiles = new Map<string, RemoteProfile>();
+  offline = false;
+  nextProfile = 1;
+  clock = 1_700_000_000_000;
+  calls: string[] = [];
+
+  now(): number {
+    return this.clock++;
+  }
+}
+
+class FakeTransport implements SyncTransport {
+  readonly backend: FakeBackend;
+
+  constructor(backend = new FakeBackend()) {
+    this.backend = backend;
+  }
+
+  private guard(name: string): void {
+    this.backend.calls.push(name);
+    if (this.backend.offline) throw new SyncError("offline", 0);
+  }
+
+  private requireProfile(id: string): RemoteProfile {
+    const profile = this.backend.profiles.get(id);
+    if (!profile)
+      throw new SyncError("not_found", 404, null, "Profile not found.");
+    return profile;
+  }
+
+  async me(): Promise<AuthUser | null> {
+    this.guard("me");
+    return this.backend.user ? { ...this.backend.user } : null;
+  }
+
+  async signup(email: string, password: string): Promise<AuthUser> {
+    this.guard("signup");
+    assert.ok(password.length >= 10);
+    if (!this.backend.user) {
+      this.backend.user = { id: "usr_1", email };
+    }
+    return { ...this.backend.user };
+  }
+
+  async login(email: string, password: string): Promise<AuthUser> {
+    this.guard("login");
+    assert.ok(password.length >= 10);
+    if (!this.backend.user) {
+      this.backend.user = { id: "usr_1", email };
+    }
+    return { ...this.backend.user };
+  }
+
+  async logout(): Promise<void> {
+    this.guard("logout");
+    this.backend.user = null;
+  }
+
+  async deleteAccount(password: string): Promise<void> {
+    this.guard("deleteAccount");
+    assert.ok(password.length > 0);
+    this.backend.profiles.clear();
+    this.backend.user = null;
+  }
+
+  async listProfiles(): Promise<CloudProfileSummary[]> {
+    this.guard("listProfiles");
+    return [...this.backend.profiles.values()]
+      .map((entry) => ({ ...entry.summary }))
+      .sort((a, b) => b.updatedAt - a.updatedAt || a.id.localeCompare(b.id));
+  }
+
+  async createProfile(name: string): Promise<CloudProfileSummary> {
+    this.guard("createProfile");
+    const id = `cloud_${this.backend.nextProfile++}`;
+    const summary: CloudProfileSummary = {
+      id,
+      name: name.trim(),
+      revision: 0,
+      updatedAt: this.backend.now(),
+      byteSize: 0,
+    };
+    this.backend.profiles.set(id, { summary, bytes: null });
+    return { ...summary };
+  }
+
+  async renameProfile(id: string, name: string): Promise<CloudProfileSummary> {
+    this.guard("renameProfile");
+    const profile = this.requireProfile(id);
+    profile.summary = {
+      ...profile.summary,
+      name: name.trim(),
+      updatedAt: this.backend.now(),
+    };
+    return { ...profile.summary };
+  }
+
+  async deleteProfile(id: string): Promise<void> {
+    this.guard("deleteProfile");
+    this.requireProfile(id);
+    this.backend.profiles.delete(id);
+  }
+
+  async pullProfile(
+    id: string,
+  ): Promise<{ revision: number; bytes: Uint8Array }> {
+    this.guard("pullProfile");
+    const profile = this.requireProfile(id);
+    if (profile.summary.revision <= 0 || !profile.bytes)
+      throw new SyncError("not_found", 404, null, "Profile sync not found.");
+    return {
+      revision: profile.summary.revision,
+      bytes: profile.bytes.slice(),
+    };
+  }
+
+  async pushProfile(
+    id: string,
+    baseRevision: number,
+    bytes: Uint8Array,
+  ): Promise<CloudProfileSummary> {
+    this.guard("pushProfile");
+    const profile = this.requireProfile(id);
+    if (profile.summary.revision !== baseRevision)
+      throw new SyncError(
+        "revision_conflict",
+        409,
+        profile.summary.revision,
+        "Profile revision does not match the base revision.",
+      );
+    const revision = baseRevision + 1;
+    const copy = bytes.slice();
+    profile.bytes = copy;
+    profile.summary = {
+      ...profile.summary,
+      revision,
+      updatedAt: this.backend.now(),
+      byteSize: copy.length,
+    };
+    return { ...profile.summary };
+  }
+}
+
+function withStaleFirstList(
+  base: SyncTransport,
+  profileId: string,
+  staleRevision: number,
+): SyncTransport {
+  let served = false;
+  const wrapped = Object.create(base) as SyncTransport;
+  wrapped.listProfiles = async () => {
+    const list = await base.listProfiles();
+    if (served) return list;
+    served = true;
+    return list.map((entry) =>
+      entry.id === profileId && entry.revision > staleRevision
+        ? { ...entry, revision: staleRevision }
+        : entry,
+    );
+  };
+  return wrapped;
+}
+
+function withLocalStorage(): { map: Map<string, string>; restore: () => void } {
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  const map = new Map<string, string>();
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key: string) => map.get(key) ?? null,
+      setItem: (key: string, value: string) => map.set(key, value),
+      removeItem: (key: string) => map.delete(key),
+    },
+  });
+  return {
+    map,
+    restore: () => {
+      if (original) Object.defineProperty(globalThis, "localStorage", original);
+      else Reflect.deleteProperty(globalThis, "localStorage");
+    },
+  };
+}
+
+async function advance(
+  db: HardlyDatabase,
+  profileId: string,
+  saveId: string,
+  days = 1,
+): Promise<void> {
+  const studio = new StudioRepository(db, profileId);
+  for (let index = 0; index < days; index += 1) {
+    await studio.applyAction(saveId, { type: "advance_day" }, offers);
+  }
+}
+
+test("dirty profile pushes, pull when clean replaces local save data in one transaction", async () => {
+  const backend = new FakeBackend();
+  const transport = new FakeTransport(backend);
+  const db1 = await openDb("push-pull-1");
+  const db2 = await openDb("push-pull-2");
+  const engines: SyncEngine[] = [];
+  try {
+    const ws1 = await openWorkspace(db1, null);
+    const repo1 = new ProfileRepository(db1);
+    const promoted = await promoteProfileToCloud(
+      db1,
+      transport,
+      ws1.profile.id,
+    );
+    assert.equal(promoted.kind, "cloud");
+    assert.ok(promoted.cloudId);
+    assert.equal(promoted.baseRevision, 1);
+    assert.equal(promoted.dirty, false);
+    assert.ok(typeof promoted.lastSyncedAt === "number");
+    const remoteId = promoted.cloudId;
+    const initialRemote = await transport.listProfiles();
+    assert.equal(initialRemote.length, 1);
+    assert.equal(initialRemote[0]?.revision, 1);
+    assert.ok((initialRemote[0]?.byteSize ?? 0) > 0);
+
+    const fixedNow = Date.UTC(2026, 11, 25, 12, 0);
+    await advance(db1, promoted.id, ws1.snapshot.save.id);
+    await repo1.markDirty(promoted.id, fixedNow - 1000);
+    const engine1 = new SyncEngine(db1, transport, { now: () => fixedNow });
+    engines.push(engine1);
+    const pushed = await engine1.syncProfile(promoted.id);
+    assert.equal(pushed.status, "synced");
+    assert.equal(pushed.profile.baseRevision, 2);
+    assert.equal(pushed.profile.dirty, false);
+    assert.equal(pushed.profile.lastSyncedAt, fixedNow);
+    assert.equal(pushed.conflictProfileId, null);
+    const afterPush = await transport.listProfiles();
+    assert.equal(afterPush[0]?.revision, 2);
+    const pushedBundle = decodeProfileBundle(
+      (await transport.pullProfile(remoteId)).bytes,
+    );
+    assert.equal(pushedBundle.saves[0]?.studio.day, 2);
+
+    await openWorkspace(db2, null);
+    const repo2 = new ProfileRepository(db2);
+    await reconcileOnLogin(db2, transport);
+    const profiles2 = await repo2.list();
+    const cloud2 = profiles2.find((entry) => entry.kind === "cloud");
+    assert.ok(cloud2);
+    assert.equal(cloud2.cloudId, remoteId);
+    assert.equal(cloud2.baseRevision, 2);
+    assert.equal(cloud2.dirty, false);
+    const ws2 = await openWorkspace(db2, cloud2.id);
+    assert.equal(ws2.profile.id, cloud2.id);
+    assert.equal(ws2.snapshot.studio.day, 2);
+
+    await advance(db2, cloud2.id, ws2.snapshot.save.id);
+    await renameSave(db2, cloud2.id, ws2.snapshot.save.id, "Remote edit");
+    await repo2.markDirty(cloud2.id, fixedNow + 100);
+    const engine2 = new SyncEngine(db2, transport, {
+      now: () => fixedNow + 1000,
+    });
+    engines.push(engine2);
+    const second = await engine2.syncProfile(cloud2.id);
+    assert.equal(second.status, "synced");
+    assert.equal(second.profile.baseRevision, 3);
+    const remoteRow = await db2.studioSaves.get(ws2.snapshot.save.id);
+
+    const pulled = await engine1.syncProfile(promoted.id);
+    assert.equal(pulled.status, "synced");
+    assert.equal(pulled.profile.baseRevision, 3);
+    assert.equal(pulled.profile.dirty, false);
+    assert.equal(pulled.profile.lastSyncedAt, fixedNow);
+    assert.ok(remoteRow);
+    const localRow = await db1.studioSaves.get(remoteRow.id);
+    assert.ok(localRow);
+    assert.equal(localRow.name, "Remote edit");
+    assert.equal(localRow.studio.day, 3);
+    const reopened = await openWorkspace(db1, promoted.id);
+    assert.equal(reopened.snapshot.save.id, localRow.id);
+    assert.equal(reopened.snapshot.studio.day, 3);
+  } finally {
+    for (const engine of engines) engine.dispose();
+    await cleanup(db1);
+    await cleanup(db2);
+  }
+});
+
+test("conflict keeps both: server original and uploaded conflict copy", async () => {
+  const backend = new FakeBackend();
+  const transport = new FakeTransport(backend);
+  const db1 = await openDb("conflict-1");
+  const db2 = await openDb("conflict-2");
+  const engines: SyncEngine[] = [];
+  try {
+    const ws1 = await openWorkspace(db1, null);
+    const repo1 = new ProfileRepository(db1);
+    const promoted = await promoteProfileToCloud(
+      db1,
+      transport,
+      ws1.profile.id,
+    );
+    const remoteId = promoted.cloudId as string;
+
+    await openWorkspace(db2, null);
+    const repo2 = new ProfileRepository(db2);
+    await reconcileOnLogin(db2, transport);
+    const cloud2 = (await repo2.list()).find((entry) => entry.kind === "cloud");
+    assert.ok(cloud2);
+    const ws2 = await openWorkspace(db2, cloud2.id);
+    await advance(db2, cloud2.id, ws2.snapshot.save.id);
+    await renameSave(db2, cloud2.id, ws2.snapshot.save.id, "Remote edit");
+    await repo2.markDirty(cloud2.id);
+    const engine2 = new SyncEngine(db2, transport, {
+      now: () => Date.UTC(2026, 11, 25, 10, 0),
+    });
+    engines.push(engine2);
+    assert.equal((await engine2.syncProfile(cloud2.id)).status, "synced");
+
+    await renameSave(db1, promoted.id, ws1.snapshot.save.id, "Local edit");
+    await advance(db1, promoted.id, ws1.snapshot.save.id, 2);
+    await repo1.markDirty(promoted.id);
+    const conflictTime = Date.UTC(2026, 11, 25, 13, 45);
+    const engine1 = new SyncEngine(db1, transport, { now: () => conflictTime });
+    engines.push(engine1);
+    const outcome = await engine1.syncProfile(promoted.id);
+    assert.equal(outcome.status, "conflict");
+    assert.ok(outcome.conflictProfileId);
+    assert.ok(outcome.conflictName);
+    assert.match(outcome.conflictName, / \(conflict 2026-12-25 13:45\)$/);
+    assert.ok(outcome.conflictName.startsWith("Player 1 "));
+    assert.ok(outcome.conflictName.length <= 80);
+    assert.equal(outcome.profile.id, promoted.id);
+    assert.equal(outcome.profile.dirty, false);
+    assert.equal(outcome.profile.baseRevision, 2);
+    assert.ok(outcome.profile.conflictNotice?.includes(outcome.conflictName));
+    assert.ok(outcome.message.includes(outcome.conflictName));
+
+    const summaries = await transport.listProfiles();
+    assert.equal(summaries.length, 2);
+    const originalRemote = summaries.find((entry) => entry.id === remoteId);
+    assert.ok(originalRemote);
+    assert.equal(originalRemote.revision, 2);
+    const originalBundle = decodeProfileBundle(
+      (await transport.pullProfile(remoteId)).bytes,
+    );
+    assert.equal(originalBundle.saves[0]?.slot.name, "Remote edit");
+    assert.equal(originalBundle.saves[0]?.studio.day, 2);
+    const conflictRemote = summaries.find((entry) => entry.id !== remoteId);
+    assert.ok(conflictRemote);
+    assert.equal(conflictRemote.name, outcome.conflictName);
+    assert.equal(conflictRemote.revision, 1);
+    const conflictBundle = decodeProfileBundle(
+      (await transport.pullProfile(conflictRemote.id)).bytes,
+    );
+    assert.equal(conflictBundle.saves[0]?.slot.name, "Local edit");
+    assert.equal(conflictBundle.saves[0]?.studio.day, 3);
+
+    const profiles = await repo1.list();
+    const localConflict = profiles.find(
+      (entry) => entry.id === outcome.conflictProfileId,
+    );
+    assert.ok(localConflict);
+    assert.equal(localConflict.kind, "cloud");
+    assert.equal(localConflict.cloudId, conflictRemote.id);
+    assert.equal(localConflict.name, outcome.conflictName);
+    assert.equal(localConflict.baseRevision, 1);
+    assert.equal(localConflict.dirty, false);
+    const originalWs = await openWorkspace(db1, promoted.id);
+    assert.equal(originalWs.snapshot.studio.day, 2);
+    const originalRow = await db1.studioSaves.get(originalWs.snapshot.save.id);
+    assert.equal(originalRow?.name, "Remote edit");
+    const conflictWs = await openWorkspace(
+      db1,
+      outcome.conflictProfileId as string,
+    );
+    assert.equal(conflictWs.snapshot.studio.day, 3);
+    const conflictRow = await db1.studioSaves.get(conflictWs.snapshot.save.id);
+    assert.equal(conflictRow?.name, "Local edit");
+  } finally {
+    for (const engine of engines) engine.dispose();
+    await cleanup(db1);
+    await cleanup(db2);
+  }
+});
+
+test("offline leaves dirty and retries; 409 during push re-enters conflict copy", async () => {
+  const backend = new FakeBackend();
+  const transport = new FakeTransport(backend);
+  const db1 = await openDb("offline-1");
+  const db2 = await openDb("offline-2");
+  const engines: SyncEngine[] = [];
+  try {
+    const ws1 = await openWorkspace(db1, null);
+    const repo1 = new ProfileRepository(db1);
+    const promoted = await promoteProfileToCloud(
+      db1,
+      transport,
+      ws1.profile.id,
+    );
+    const remoteId = promoted.cloudId as string;
+    const fixedNow = Date.UTC(2026, 11, 25, 9, 30);
+    const engine1 = new SyncEngine(db1, transport, { now: () => fixedNow });
+    engines.push(engine1);
+
+    await renameSave(db1, promoted.id, ws1.snapshot.save.id, "Offline edit");
+    await repo1.markDirty(promoted.id);
+    backend.offline = true;
+    const offline = await engine1.syncProfile(promoted.id);
+    assert.equal(offline.status, "offline");
+    const stillDirty = await repo1.get(promoted.id);
+    assert.equal(stillDirty?.dirty, true);
+    assert.equal(stillDirty?.baseRevision, 1);
+    assert.equal(backend.profiles.get(remoteId)?.summary.revision, 1);
+    const localBundle = decodeProfileBundle(
+      await new DataTransferRepository(db1).exportProfile(promoted.id),
+    );
+    assert.equal(localBundle.saves[0]?.slot.name, "Offline edit");
+
+    backend.offline = false;
+    const retried = await engine1.syncProfile(promoted.id);
+    assert.equal(retried.status, "synced");
+    assert.equal(retried.profile.dirty, false);
+    assert.equal(retried.profile.baseRevision, 2);
+    assert.equal(backend.profiles.get(remoteId)?.summary.revision, 2);
+
+    await openWorkspace(db2, null);
+    const repo2 = new ProfileRepository(db2);
+    await reconcileOnLogin(db2, transport);
+    const cloud2 = (await repo2.list()).find((entry) => entry.kind === "cloud");
+    assert.ok(cloud2);
+    const ws2 = await openWorkspace(db2, cloud2.id);
+    await renameSave(db2, cloud2.id, ws2.snapshot.save.id, "Remote 3");
+    await advance(db2, cloud2.id, ws2.snapshot.save.id);
+    await repo2.markDirty(cloud2.id);
+    const engine2 = new SyncEngine(db2, transport, {
+      now: () => Date.UTC(2026, 11, 25, 11, 0),
+    });
+    engines.push(engine2);
+    assert.equal((await engine2.syncProfile(cloud2.id)).status, "synced");
+    assert.equal(backend.profiles.get(remoteId)?.summary.revision, 3);
+
+    await renameSave(db1, promoted.id, ws1.snapshot.save.id, "Stale edit");
+    await repo1.markDirty(promoted.id);
+    const staleTransport = withStaleFirstList(transport, remoteId, 2);
+    const raceEngine = new SyncEngine(db1, staleTransport, {
+      now: () => Date.UTC(2026, 11, 25, 14, 5),
+    });
+    engines.push(raceEngine);
+    const conflict = await raceEngine.syncProfile(promoted.id);
+    assert.equal(conflict.status, "conflict");
+    assert.match(
+      conflict.conflictName ?? "",
+      / \(conflict 2026-12-25 14:05\)$/,
+    );
+    const summaries = await transport.listProfiles();
+    const original = summaries.find((entry) => entry.id === remoteId);
+    assert.equal(original?.revision, 3);
+    const originalBundle = decodeProfileBundle(
+      (await transport.pullProfile(remoteId)).bytes,
+    );
+    assert.equal(originalBundle.saves[0]?.slot.name, "Remote 3");
+    const conflictRemote = summaries.find((entry) => entry.id !== remoteId);
+    assert.ok(conflictRemote);
+    assert.equal(conflictRemote.name, conflict.conflictName);
+    const conflictBundle = decodeProfileBundle(
+      (await transport.pullProfile(conflictRemote.id)).bytes,
+    );
+    assert.equal(conflictBundle.saves[0]?.slot.name, "Stale edit");
+  } finally {
+    for (const engine of engines) engine.dispose();
+    await cleanup(db1);
+    await cleanup(db2);
+  }
+});
+
+test("logout cache cleanup removes cloud data, keeps local profiles and reports dirty", async () => {
+  const storage = withLocalStorage();
+  const backend = new FakeBackend();
+  const transport = new FakeTransport(backend);
+  const db = await openDb("cache-clear");
+  try {
+    assert.equal(SYNC_DEBOUNCE_MS, 1500);
+    assert.equal(SYNC_PERIOD_MS, 60000);
+    const ws = await openWorkspace(db, null);
+    const repo = new ProfileRepository(db);
+    const promoted = await promoteProfileToCloud(db, transport, ws.profile.id);
+    const localOne = await repo.create("Local one");
+    const localTwo = await repo.create("Local two");
+    const localWs = await switchWorkspace(db, localOne.id);
+    const localSaveId = localWs.snapshot.save.id;
+    const cloudTwo = await createFreshCloudProfile(db, transport, "Cloud two");
+    assert.equal(cloudTwo.kind, "cloud");
+    assert.equal(cloudTwo.baseRevision, 0);
+    const cloudTwoWs = await switchWorkspace(db, cloudTwo.id);
+    const cloudTwoSaveId = cloudTwoWs.snapshot.save.id;
+    await repo.markDirty(cloudTwo.id);
+    const dirty = await dirtyCloudProfiles(db);
+    assert.deepEqual(
+      dirty.map((entry) => entry.id),
+      [cloudTwo.id],
+    );
+    assert.equal(promoted.dirty, false);
+    assert.ok((await repo.get(localOne.id))?.kind === "local");
+    const cloudOneSaveId = ws.snapshot.save.id;
+    await db.artifacts.put({
+      id: "art_cloud_two",
+      profileId: cloudTwo.id,
+    } as unknown as ArtifactRecord);
+    await db.versions.put({
+      id: "ver_cloud_two",
+      profileId: cloudTwo.id,
+    } as unknown as ArtifactVersionRecord);
+    await db.artifacts.put({
+      id: "art_local_one",
+      profileId: localOne.id,
+    } as unknown as ArtifactRecord);
+    writeActiveProfileId(cloudTwo.id);
+
+    await clearCloudCache(db, localTwo.id);
+    const remaining = await repo.list();
+    assert.deepEqual(
+      remaining.map((entry) => entry.id).sort(),
+      [localOne.id, localTwo.id].sort(),
+    );
+    assert.ok(remaining.every((entry) => entry.kind === "local"));
+    assert.equal(await db.studioSaves.get(cloudOneSaveId), undefined);
+    assert.equal(await db.studioSaves.get(cloudTwoSaveId), undefined);
+    assert.ok(await db.studioSaves.get(localSaveId));
+    assert.equal(await db.artifacts.get("art_cloud_two"), undefined);
+    assert.equal(await db.versions.get("ver_cloud_two"), undefined);
+    assert.ok(await db.artifacts.get("art_local_one"));
+    assert.equal(readActiveProfileId(), localTwo.id);
+    assert.equal(storage.map.size > 0, true);
+    assert.deepEqual(await dirtyCloudProfiles(db), []);
+  } finally {
+    storage.restore();
+    await cleanup(db);
+  }
+});
+
+test("HTTP transport sends cookies/same-origin headers and maps 409 revision", async () => {
+  const calls: Array<{ url: string; init: RequestInit }> = [];
+  const script: Array<() => Response> = [];
+  const jsonHeaders = { "Content-Type": "application/json" };
+  const fakeFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), init: init ?? {} });
+    const next = script.shift();
+    if (!next) throw Error("unexpected fetch");
+    return next();
+  }) as typeof fetch;
+  const transport = createHttpTransport(fakeFetch);
+
+  script.push(
+    () =>
+      new Response(
+        JSON.stringify({
+          error: { code: "unauthorized", message: "Not signed in." },
+        }),
+        { status: 401, headers: jsonHeaders },
+      ),
+  );
+  assert.equal(await transport.me(), null);
+  let call = calls.at(-1);
+  assert.equal(call?.url, "/api/auth/me");
+  assert.equal(call?.init.method, "GET");
+  assert.equal(call?.init.credentials, "include");
+
+  script.push(
+    () =>
+      new Response(JSON.stringify({ id: "usr_1", email: "a@example.com" }), {
+        status: 200,
+        headers: jsonHeaders,
+      }),
+  );
+  assert.deepEqual(await transport.me(), {
+    id: "usr_1",
+    email: "a@example.com",
+  });
+
+  script.push(
+    () =>
+      new Response(JSON.stringify({ id: "usr_1", email: "a@example.com" }), {
+        status: 201,
+        headers: jsonHeaders,
+      }),
+  );
+  await transport.signup("a@example.com", "long-enough-1");
+  call = calls.at(-1);
+  assert.equal(call?.url, "/api/auth/signup");
+  assert.equal(call?.init.method, "POST");
+  assert.equal(
+    (call?.init.headers as Record<string, string>)?.["Content-Type"],
+    "application/json",
+  );
+  assert.ok(String(call?.init.body).includes("long-enough-1"));
+
+  const created: CloudProfileSummary = {
+    id: "p1",
+    name: "Desk",
+    revision: 0,
+    updatedAt: 123,
+    byteSize: 0,
+  };
+  script.push(
+    () =>
+      new Response(JSON.stringify(created), {
+        status: 201,
+        headers: jsonHeaders,
+      }),
+  );
+  assert.equal((await transport.createProfile("Desk")).id, "p1");
+  call = calls.at(-1);
+  assert.equal(call?.url, "/api/profiles");
+  assert.equal(call?.init.method, "POST");
+  assert.equal(
+    (call?.init.headers as Record<string, string>)?.["Content-Type"],
+    "application/json",
+  );
+  assert.deepEqual(JSON.parse(String(call?.init.body)), { name: "Desk" });
+
+  script.push(
+    () =>
+      new Response(JSON.stringify({ profiles: [created] }), {
+        status: 200,
+        headers: jsonHeaders,
+      }),
+  );
+  assert.equal((await transport.listProfiles())[0]?.id, "p1");
+  call = calls.at(-1);
+  assert.equal(call?.url, "/api/profiles");
+  assert.equal(call?.init.method, "GET");
+
+  script.push(
+    () =>
+      new Response(JSON.stringify({ ...created, name: "Desk 2" }), {
+        status: 200,
+        headers: jsonHeaders,
+      }),
+  );
+  assert.equal((await transport.renameProfile("p1", "Desk 2")).name, "Desk 2");
+  call = calls.at(-1);
+  assert.equal(call?.url, "/api/profiles/p1");
+  assert.equal(call?.init.method, "PATCH");
+  assert.equal(
+    (call?.init.headers as Record<string, string>)?.["Content-Type"],
+    "application/json",
+  );
+
+  const remoteBytes = new Uint8Array([1, 2, 3, 4]);
+  script.push(
+    () =>
+      new Response(remoteBytes, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/gzip",
+          "X-Hardly-Revision": "3",
+        },
+      }),
+  );
+  const pulled = await transport.pullProfile("p1");
+  assert.equal(pulled.revision, 3);
+  assert.deepEqual(Array.from(pulled.bytes), [1, 2, 3, 4]);
+  call = calls.at(-1);
+  assert.equal(call?.url, "/api/profiles/p1/sync");
+  assert.equal(call?.init.method, "GET");
+
+  const putBytes = new Uint8Array([9, 8, 7]);
+  script.push(
+    () =>
+      new Response(
+        JSON.stringify({
+          ...created,
+          name: "Desk 2",
+          revision: 4,
+          byteSize: 3,
+        }),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Hardly-Revision": "4",
+          },
+        },
+      ),
+  );
+  const pushed = await transport.pushProfile("p1", 3, putBytes);
+  assert.equal(pushed.revision, 4);
+  call = calls.at(-1);
+  assert.equal(call?.url, "/api/profiles/p1/sync");
+  assert.equal(call?.init.method, "PUT");
+  const putHeaders = call?.init.headers as Record<string, string>;
+  assert.equal(putHeaders["Content-Type"], "application/gzip");
+  assert.equal(putHeaders["X-Hardly-Base-Revision"], "3");
+  assert.deepEqual(call?.init.body, putBytes);
+
+  script.push(
+    () =>
+      new Response(
+        JSON.stringify({
+          error: {
+            code: "revision_conflict",
+            message: "Profile revision does not match the base revision.",
+          },
+          revision: 7,
+        }),
+        { status: 409, headers: jsonHeaders },
+      ),
+  );
+  await assert.rejects(
+    () => transport.pushProfile("p1", 3, putBytes),
+    (error: unknown) => {
+      assert.ok(error instanceof SyncError);
+      assert.equal(error.code, "revision_conflict");
+      assert.equal(error.status, 409);
+      assert.equal(error.revision, 7);
+      return true;
+    },
+  );
+
+  script.push(() => new Response(null, { status: 204 }));
+  await transport.deleteProfile("p1");
+  call = calls.at(-1);
+  assert.equal(call?.url, "/api/profiles/p1");
+  assert.equal(call?.init.method, "DELETE");
+
+  script.push(() => new Response(null, { status: 204 }));
+  await transport.deleteAccount("long-enough-1");
+  call = calls.at(-1);
+  assert.equal(call?.url, "/api/account");
+  assert.equal(call?.init.method, "DELETE");
+  assert.equal(
+    (call?.init.headers as Record<string, string>)?.["Content-Type"],
+    "application/json",
+  );
+  assert.ok(String(call?.init.body).includes("long-enough-1"));
+
+  script.push(() => new Response(null, { status: 204 }));
+  await transport.logout();
+  call = calls.at(-1);
+  assert.equal(call?.url, "/api/auth/logout");
+  assert.equal(call?.init.method, "POST");
+  assert.equal(
+    (call?.init.headers as Record<string, string>)?.["Content-Type"],
+    "application/json",
+  );
+
+  assert.ok(calls.every((entry) => entry.init.credentials === "include"));
+  assert.ok(calls.every((entry) => entry.url.startsWith("/api/")));
+
+  const failing = createHttpTransport((async () => {
+    throw new TypeError("Failed to fetch");
+  }) as unknown as typeof fetch);
+  await assert.rejects(
+    () => failing.me(),
+    (error: unknown) => {
+      assert.ok(error instanceof SyncError);
+      assert.equal(error.code, "offline");
+      assert.equal(error.status, 0);
+      assert.equal(error.revision, null);
+      return true;
+    },
+  );
+});
+
+test("local-only profiles return saved_locally without touching the network", async () => {
+  const backend = new FakeBackend();
+  const transport = new FakeTransport(backend);
+  const db = await openDb("local-only");
+  try {
+    const workspace = await openWorkspace(db, null);
+    const engine = new SyncEngine(db, transport, { now: () => 42 });
+    try {
+      const outcome = await engine.syncProfile(workspace.profile.id);
+      assert.equal(outcome.status, "saved_locally");
+      assert.equal(outcome.profile.id, workspace.profile.id);
+      assert.equal(outcome.conflictProfileId, null);
+      assert.equal(outcome.conflictName, null);
+      assert.equal(backend.calls.length, 0);
+    } finally {
+      engine.dispose();
+    }
+  } finally {
+    await cleanup(db);
+  }
+});
+
+test("scheduled syncs coalesce and flush pushes the latest dirty state", async () => {
+  const backend = new FakeBackend();
+  const transport = new FakeTransport(backend);
+  const db = await openDb("schedule");
+  try {
+    const workspace = await openWorkspace(db, null);
+    const repo = new ProfileRepository(db);
+    const promoted = await promoteProfileToCloud(
+      db,
+      transport,
+      workspace.profile.id,
+    );
+    await advance(db, promoted.id, workspace.snapshot.save.id);
+    await repo.markDirty(promoted.id);
+    const engine = new SyncEngine(db, transport, {
+      debounceMs: 100000,
+      now: () => 1_800_000_000_000,
+    });
+    try {
+      backend.calls = [];
+      engine.schedule(promoted.id);
+      engine.schedule(promoted.id);
+      await engine.flush();
+      const after = await repo.get(promoted.id);
+      assert.equal(after?.dirty, false);
+      assert.equal(after?.baseRevision, 2);
+      const pushes = backend.calls.filter(
+        (name) => name === "pushProfile",
+      ).length;
+      assert.equal(pushes, 1);
+    } finally {
+      engine.dispose();
+    }
+  } finally {
+    await cleanup(db);
+  }
+});
+
+test("reconcileOnLogin leaves dirty cloud for sync, removes stale clean cloud and keeps local-only", async () => {
+  const storage = withLocalStorage();
+  const backend = new FakeBackend();
+  const transport = new FakeTransport(backend);
+  const db = await openDb("reconcile");
+  try {
+    const workspace = await openWorkspace(db, null);
+    const localId = workspace.profile.id;
+    const repo = new ProfileRepository(db);
+    const kept = await createFreshCloudProfile(db, transport, "Cloud kept");
+    const dirty = await createFreshCloudProfile(db, transport, "Cloud dirty");
+    const stale = await createFreshCloudProfile(db, transport, "Cloud stale");
+    const staleWs = await switchWorkspace(db, stale.id);
+    const staleSaveId = staleWs.snapshot.save.id;
+    await repo.markDirty(dirty.id);
+    await transport.deleteProfile(stale.cloudId as string);
+    writeActiveProfileId(stale.id);
+
+    await reconcileOnLogin(db, transport);
+    const profiles = await repo.list();
+    const ids = new Set(profiles.map((entry) => entry.id));
+    assert.equal(ids.has(localId), true);
+    assert.equal(ids.has(kept.id), true);
+    assert.equal(ids.has(dirty.id), true);
+    assert.equal(ids.has(stale.id), false);
+    assert.equal(await db.studioSaves.get(staleSaveId), undefined);
+    const dirtyAfter = await repo.get(dirty.id);
+    assert.equal(dirtyAfter?.dirty, true);
+    assert.equal(dirtyAfter?.kind, "cloud");
+    assert.equal((await repo.get(localId))?.kind, "local");
+    assert.equal(readActiveProfileId(), localId);
+  } finally {
+    storage.restore();
+    await cleanup(db);
+  }
+});
+
+test("replaceProfileFromBundle rejects an invalid bundle without touching rows", async () => {
+  const backend = new FakeBackend();
+  const transport = new FakeTransport(backend);
+  const db = await openDb("replace-invalid");
+  try {
+    const workspace = await openWorkspace(db, null);
+    const repo = new ProfileRepository(db);
+    const promoted = await promoteProfileToCloud(
+      db,
+      transport,
+      workspace.profile.id,
+    );
+    const before = await db.studioSaves.get(workspace.snapshot.save.id);
+    assert.ok(before);
+    const summary: CloudProfileSummary = {
+      id: promoted.cloudId as string,
+      name: "Broken",
+      revision: 5,
+      updatedAt: 999,
+      byteSize: 3,
+    };
+    await assert.rejects(() =>
+      replaceProfileFromBundle(
+        db,
+        promoted.id,
+        summary,
+        new Uint8Array([1, 2, 3]),
+      ),
+    );
+    const after = await db.studioSaves.get(workspace.snapshot.save.id);
+    assert.ok(after);
+    assert.equal(after.id, before.id);
+    assert.equal(after.studio.day, before.studio.day);
+    assert.equal((await repo.get(promoted.id))?.name, workspace.profile.name);
+  } finally {
+    await cleanup(db);
+  }
+});

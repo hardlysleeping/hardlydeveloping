@@ -49,13 +49,32 @@
   } from "../../../../packages/artifacts/src/directions.ts";
   import ManagementDrawer from "./ManagementDrawer.svelte";
   import type { DrawerPanelId, PackInput } from "./drawer.ts";
-  import { readActiveProfileId, writeActiveProfileId } from "./profiles.ts";
+  import {
+    readActiveProfileId,
+    readCachedAuthUser,
+    writeActiveProfileId,
+    writeCachedAuthUser,
+  } from "./profiles.ts";
   import {
     openProfileSaves,
     openWorkspace,
     renameSave,
     switchWorkspace,
   } from "./workspace.ts";
+  import {
+    SYNC_PERIOD_MS,
+    SyncEngine,
+    SyncError,
+    clearCloudCache,
+    createFreshCloudProfile,
+    createHttpTransport,
+    dirtyCloudProfiles,
+    promoteProfileToCloud,
+    reconcileOnLogin,
+    type AuthUser,
+    type SyncOutcome,
+    type SyncStatus,
+  } from "./sync.ts";
   import {
     loadSettings,
     saveSettings,
@@ -142,6 +161,13 @@
   const activeProfile = $derived(
     profiles.find((item) => item.id === activeProfileId) ?? null,
   );
+  const transport = createHttpTransport();
+  let syncEngine: SyncEngine | null = null;
+  let syncTimer: ReturnType<typeof setInterval> | null = null;
+  let user = $state<AuthUser | null>(null);
+  let pendingSignup = $state(false);
+  let syncStatus = $state<SyncStatus | null>(null);
+  let syncConflictName = $state<string | null>(null);
 
   const dialogue = new DialogueController();
   let dialogueSnapshot = $state<DialogueSnapshot>(dialogue.snapshot);
@@ -792,6 +818,12 @@
   });
 
   onDestroy(() => {
+    if (syncTimer !== null) {
+      clearInterval(syncTimer);
+      syncTimer = null;
+    }
+    syncEngine?.dispose();
+    syncEngine = null;
     unsubscribeDialogue();
     dialogue.dispose();
     request?.abort();
@@ -870,16 +902,38 @@
       )
         void runAction({ type: "set_paused", paused: true });
     };
+    const onOnline = () => {
+      if (user) void triggerSyncAll();
+    };
+    const onFocus = () => {
+      if (user) void triggerSyncAll();
+    };
+    const onAccountVisibility = () => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible" &&
+        user
+      )
+        void triggerSyncAll();
+    };
     document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("visibilitychange", onAccountVisibility);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("focus", onFocus);
+    syncTimer = setInterval(() => {
+      if (
+        typeof document !== "undefined" &&
+        document.visibilityState === "visible" &&
+        user
+      )
+        void triggerSyncAll();
+    }, SYNC_PERIOD_MS);
     (async () => {
       try {
         const instance = new HardlyDatabase();
         db = instance;
         profilesRepo = new ProfileRepository(instance);
-        const workspace = await openWorkspace(
-          instance,
-          readActiveProfileId(),
-        );
+        const workspace = await openWorkspace(instance, readActiveProfileId());
         if (cancelled) return;
         studioRepo = workspace.studioRepo;
         portfolio = workspace.portfolio;
@@ -889,7 +943,12 @@
         saves = await openProfileSaves(instance, workspace.profile.id);
         if (cancelled) return;
         activateSnapshot(workspace.snapshot);
+        syncEngine = new SyncEngine(instance, transport, {
+          onSyncing: handleEngineSyncing,
+          onOutcome: handleSyncOutcome,
+        });
         initialized = true;
+        void initializeAccount(instance, () => cancelled);
       } catch (reason) {
         loadError = reason instanceof Error ? reason.message : String(reason);
       }
@@ -897,6 +956,15 @@
     return () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("visibilitychange", onAccountVisibility);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("focus", onFocus);
+      if (syncTimer !== null) {
+        clearInterval(syncTimer);
+        syncTimer = null;
+      }
+      syncEngine?.dispose();
+      syncEngine = null;
       db?.close();
     };
   });
@@ -956,11 +1024,20 @@
     profiles = workspace.profiles;
     activeProfileId = workspace.profile.id;
     writeActiveProfileId(workspace.profile.id);
+    syncStatus = null;
+    syncConflictName = null;
     activateSnapshot(
       workspace.snapshot,
       `Switched to ${workspace.profile.name}.`,
     );
     await refreshDataLists();
+    if (
+      user &&
+      workspace.profile.kind === "cloud" &&
+      workspace.profile.cloudId &&
+      syncEngine
+    )
+      void syncProfileNow(workspace.profile.id);
   }
 
   async function handleSwitchSave(targetSaveId: string) {
@@ -975,13 +1052,15 @@
     const label =
       saves.find((save) => save.id === targetSaveId)?.name ?? targetSaveId;
     activateSnapshot(snapshot, `Switched to ${label}.`);
+    await markCloudDirtyForActive();
     await refreshDataLists();
   }
 
   async function handleReloadWorkspace() {
     const instance = db;
     if (!instance) throw Error("Data storage is not ready yet.");
-    const workspace = await openWorkspace(instance, activeProfileId || null);
+    const preferred = readActiveProfileId() ?? activeProfileId ?? null;
+    const workspace = await openWorkspace(instance, preferred);
     studioRepo = workspace.studioRepo;
     portfolio = workspace.portfolio;
     profiles = workspace.profiles;
@@ -989,6 +1068,288 @@
     writeActiveProfileId(workspace.profile.id);
     activateSnapshot(workspace.snapshot);
     await refreshDataLists();
+  }
+
+  function handleEngineSyncing(profileId: string) {
+    if (!user || profileId !== activeProfileId) return;
+    syncStatus = "syncing";
+    syncConflictName = null;
+  }
+
+  async function handleSyncOutcome(outcome: SyncOutcome): Promise<void> {
+    const instance = db;
+    if (!instance || !user) return;
+    const active = outcome.profile.id === activeProfileId;
+    if (active) {
+      if (outcome.status === "conflict") {
+        syncStatus = "conflict";
+        syncConflictName = outcome.conflictName;
+      } else if (outcome.status === "synced") {
+        if (outcome.profile.conflictNotice) {
+          const prefix = "Conflict copy created — ";
+          syncStatus = "conflict";
+          syncConflictName = outcome.profile.conflictNotice.startsWith(prefix)
+            ? outcome.profile.conflictNotice.slice(prefix.length)
+            : null;
+        } else {
+          syncStatus = "synced";
+          syncConflictName = null;
+        }
+      } else if (outcome.status === "offline") {
+        syncStatus = "offline";
+        syncConflictName = null;
+      } else {
+        syncStatus = "saved_locally";
+        syncConflictName = null;
+      }
+    }
+    if (outcome.status === "conflict") notice = outcome.message;
+    else if (
+      outcome.status === "offline" &&
+      outcome.message &&
+      outcome.message !== "Offline — saved locally"
+    )
+      notice = outcome.message;
+    if (outcome.remoteChanged && active && db === instance) {
+      await handleReloadWorkspace();
+      if (outcome.status === "conflict") notice = outcome.message;
+    } else {
+      await refreshDataLists();
+    }
+  }
+
+  async function syncProfileNow(
+    profileId: string,
+  ): Promise<SyncOutcome | null> {
+    const instance = db;
+    const engine = syncEngine;
+    if (!instance || !engine || !user) return null;
+    if (profileId === activeProfileId) {
+      syncStatus = "syncing";
+      syncConflictName = null;
+    }
+    try {
+      const outcome = await engine.syncProfile(profileId);
+      await handleSyncOutcome(outcome);
+      return outcome;
+    } catch (reason) {
+      if (db !== instance || !user) return null;
+      if (profileId === activeProfileId) syncStatus = "offline";
+      error = describeError(reason);
+      return null;
+    }
+  }
+
+  async function triggerSyncAll(): Promise<void> {
+    const instance = db;
+    const engine = syncEngine;
+    if (!instance || !engine || !user) return;
+    let rows: StoredProfile[];
+    try {
+      rows = await new ProfileRepository(instance).list();
+    } catch {
+      return;
+    }
+    const targets = rows.filter(
+      (item) => item.kind === "cloud" && item.cloudId !== null,
+    );
+    for (const target of targets) {
+      if (db !== instance || !user) return;
+      await syncProfileNow(target.id);
+    }
+  }
+
+  async function markCloudDirty(
+    profileId: string,
+    schedule = true,
+  ): Promise<boolean> {
+    const instance = db;
+    const repo = profilesRepo;
+    if (!instance || !repo || !profileId) return false;
+    const existing = await repo.get(profileId);
+    if (!existing || existing.kind !== "cloud") return false;
+    await repo.markDirty(profileId, Date.now());
+    if (profileId === activeProfileId) {
+      profiles = await repo.list();
+      if (user) {
+        syncStatus = "saved_locally";
+        syncConflictName = null;
+      }
+    }
+    if (schedule && syncEngine) syncEngine.schedule(profileId);
+    return true;
+  }
+
+  async function markCloudDirtyForActive(): Promise<boolean> {
+    if (!activeProfileId) return false;
+    return markCloudDirty(activeProfileId, true);
+  }
+
+  async function initializeAccount(
+    instance: HardlyDatabase,
+    isCancelled: () => boolean,
+  ): Promise<void> {
+    try {
+      const current = await transport.me();
+      if (isCancelled() || db !== instance) return;
+      if (!current) {
+        writeCachedAuthUser(null);
+        return;
+      }
+      user = current;
+      writeCachedAuthUser(current);
+      await reconcileOnLogin(instance, transport);
+      if (isCancelled() || db !== instance) return;
+      await handleReloadWorkspace();
+      if (isCancelled() || db !== instance) return;
+      syncStatus = null;
+      syncConflictName = null;
+      await triggerSyncAll();
+    } catch (reason) {
+      if (isCancelled() || db !== instance) return;
+      if (reason instanceof SyncError && reason.code === "offline") {
+        const cached = readCachedAuthUser();
+        if (cached) {
+          user = cached;
+          syncStatus = "offline";
+          syncConflictName = null;
+        }
+        return;
+      }
+      if (reason instanceof SyncError && reason.status === 401) {
+        user = null;
+        writeCachedAuthUser(null);
+      }
+    }
+  }
+
+  async function handleSignUp(email: string, password: string) {
+    if (!transport) throw Error("Account service is not ready.");
+    const created = await transport.signup(email, password);
+    user = created;
+    writeCachedAuthUser(created);
+    pendingSignup = true;
+    syncStatus = "saved_locally";
+    syncConflictName = null;
+  }
+
+  async function handleSignIn(email: string, password: string) {
+    const instance = db;
+    if (!instance) throw Error("Data storage is not ready yet.");
+    const signedIn = await transport.login(email, password);
+    user = signedIn;
+    writeCachedAuthUser(signedIn);
+    pendingSignup = false;
+    await reconcileOnLogin(instance, transport);
+    if (db !== instance) return;
+    syncStatus = null;
+    syncConflictName = null;
+    await handleReloadWorkspace();
+    await triggerSyncAll();
+  }
+
+  async function handleUploadActive() {
+    const instance = db;
+    if (!instance) throw Error("Data storage is not ready yet.");
+    if (!user) throw Error("Sign in to sync profiles.");
+    const profileId = activeProfileId;
+    if (!profileId) throw Error("No active profile is open.");
+    const repo = profilesRepo ?? new ProfileRepository(instance);
+    const current = await repo.get(profileId);
+    if (!current) throw Error("No active profile is open.");
+    if (current.kind === "local")
+      await promoteProfileToCloud(instance, transport, current.id);
+    pendingSignup = false;
+    await refreshDataLists();
+    await syncProfileNow(profileId);
+  }
+
+  async function handleStartFresh() {
+    const instance = db;
+    if (!instance) throw Error("Data storage is not ready yet.");
+    if (!user) throw Error("Sign in to sync profiles.");
+    const created = await createFreshCloudProfile(
+      instance,
+      transport,
+      "Cloud profile",
+    );
+    pendingSignup = false;
+    await markCloudDirty(created.id, false);
+    await handleSwitchProfile(created.id);
+    await triggerSyncAll();
+  }
+
+  async function handleSyncLocalProfile(profileId: string) {
+    const instance = db;
+    if (!instance) throw Error("Data storage is not ready yet.");
+    if (!user) throw Error("Sign in to sync a profile.");
+    const promoted = await promoteProfileToCloud(
+      instance,
+      transport,
+      profileId,
+    );
+    pendingSignup = false;
+    await refreshDataLists();
+    if (promoted.id === activeProfileId) {
+      syncStatus = "synced";
+      syncConflictName = null;
+    }
+    notice = `Synced "${promoted.name}" to your account.`;
+  }
+
+  async function handleSyncNow() {
+    if (!user) throw Error("Sign in to sync profiles.");
+    if (activeProfile?.kind === "local") {
+      await triggerSyncAll();
+      syncStatus = "saved_locally";
+      notice = "Saved locally.";
+      return;
+    }
+    await triggerSyncAll();
+  }
+
+  async function handleSignOut() {
+    const instance = db;
+    const engine = syncEngine;
+    if (!instance || !engine) throw Error("Data storage is not ready yet.");
+    await engine.flush();
+    const dirty = await dirtyCloudProfiles(instance);
+    if (dirty.length > 0) {
+      if (
+        !confirm(
+          `${dirty.length} cloud profiles have unsynced changes. Signing out removes them from this device.`,
+        )
+      )
+        return;
+    }
+    await clearCloudCache(instance);
+    try {
+      await transport.logout();
+    } catch (reason) {
+      if (!(reason instanceof SyncError && reason.code === "offline"))
+        throw reason;
+    }
+    user = null;
+    writeCachedAuthUser(null);
+    pendingSignup = false;
+    syncStatus = null;
+    syncConflictName = null;
+    await handleReloadWorkspace();
+    notice = "Signed out.";
+  }
+
+  async function handleDeleteAccount(password: string) {
+    const instance = db;
+    if (!instance) throw Error("Data storage is not ready yet.");
+    await transport.deleteAccount(password);
+    await clearCloudCache(instance);
+    user = null;
+    writeCachedAuthUser(null);
+    pendingSignup = false;
+    syncStatus = null;
+    syncConflictName = null;
+    await handleReloadWorkspace();
+    notice = "Account deleted. Local profiles are kept.";
   }
 
   function updateSettings(patch: Partial<DisplaySettings>) {
@@ -1146,6 +1507,7 @@
       lastSavedAt = Date.now();
       if (profilesRepo && activeProfileId)
         await profilesRepo.setActiveSave(activeProfileId, saveId);
+      await markCloudDirtyForActive();
       if (action.type === "accept_contract" && action.originalTitle)
         cityOpen = false;
       if (
@@ -1375,6 +1737,7 @@
         "Started a new studio save. Your portfolio is kept.",
       );
       lastSavedAt = Date.now();
+      await markCloudDirtyForActive();
       await refreshDataLists();
     } catch (reason) {
       error = describeError(reason);
@@ -3650,6 +4013,20 @@
           onnewsave: startNewGame,
           onchanged: refreshDataLists,
           onreload: handleReloadWorkspace,
+          onsyncprofile: handleSyncLocalProfile,
+          onlocalmutated: markCloudDirtyForActive,
+          user,
+          transport,
+          syncStatus,
+          syncConflictName,
+          pendingSignup,
+          onsignup: handleSignUp,
+          onsignin: handleSignIn,
+          onsignout: handleSignOut,
+          ondeleteaccount: handleDeleteAccount,
+          onuploadactive: handleUploadActive,
+          onstartfresh: handleStartFresh,
+          onsyncnow: handleSyncNow,
         }}
       />
     </div>

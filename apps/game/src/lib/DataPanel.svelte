@@ -7,6 +7,7 @@
   } from "../../../../packages/persistence/src/index.ts";
   import type { SaveSlotSummary } from "../../../../packages/persistence/src/transfer.ts";
   import { formatBytes, removeSave, renameSave } from "./workspace.ts";
+  import type { AuthUser, SyncStatus, SyncTransport } from "./sync.ts";
 
   type Props = {
     db?: HardlyDatabase | null;
@@ -25,6 +26,19 @@
     onchanged?: () => void | Promise<void>;
     onreload?: () => void | Promise<void>;
     onsyncprofile?: (profileId: string) => void | Promise<void>;
+    onlocalmutated?: () => void | Promise<void>;
+    user?: AuthUser | null;
+    transport?: SyncTransport | null;
+    syncStatus?: SyncStatus | null;
+    syncConflictName?: string | null;
+    pendingSignup?: boolean;
+    onsignup?: (email: string, password: string) => void | Promise<void>;
+    onsignin?: (email: string, password: string) => void | Promise<void>;
+    onsignout?: () => void | Promise<void>;
+    ondeleteaccount?: (password: string) => void | Promise<void>;
+    onuploadactive?: () => void | Promise<void>;
+    onstartfresh?: () => void | Promise<void>;
+    onsyncnow?: () => void | Promise<void>;
   };
 
   let {
@@ -44,9 +58,48 @@
     onchanged,
     onreload,
     onsyncprofile,
+    onlocalmutated,
+    user = null,
+    transport = null,
+    syncStatus = null,
+    syncConflictName = null,
+    pendingSignup = false,
+    onsignup,
+    onsignin,
+    onsignout,
+    ondeleteaccount,
+    onuploadactive,
+    onstartfresh,
+    onsyncnow,
   }: Props = $props();
 
   let working = $state(false);
+  let accountEmail = $state("");
+  let accountPassword = $state("");
+  const statusLabel = $derived.by(() => {
+    switch (syncStatus) {
+      case "syncing":
+        return "Syncing…";
+      case "synced":
+        return "Synced";
+      case "offline":
+        return "Offline — saved locally";
+      case "conflict":
+        return syncConflictName
+          ? `Conflict copy created — ${syncConflictName}`
+          : "Conflict copy created";
+      case "saved_locally":
+        return "Saved locally";
+      default:
+        break;
+    }
+    if (profile?.conflictNotice) return profile.conflictNotice;
+    if (profile?.kind === "cloud") {
+      if (profile.dirty || !profile.lastSyncedAt) return "Saved locally";
+      return "Synced";
+    }
+    return "Saved locally";
+  });
   let saveInput = $state<HTMLInputElement | null>(null);
   let profileInput = $state<HTMLInputElement | null>(null);
   const locked = $derived(busy || working);
@@ -132,6 +185,13 @@
       if (input === null) return;
       const name = input.trim();
       if (!name) throw Error("Profile name is required");
+      if (current.kind === "cloud") {
+        if (!current.cloudId)
+          throw Error("Cloud profile is missing its server id.");
+        if (!transport || !user)
+          throw Error("Sign in to rename a cloud profile.");
+        await transport.renameProfile(current.cloudId, name);
+      }
       const updated = await new ProfileRepository(storage).rename(
         current.id,
         name,
@@ -145,14 +205,20 @@
     void runData(async () => {
       const storage = requireDb();
       const current = requireProfile();
-      if (profiles.length <= 1)
-        throw Error("Cannot delete the only profile.");
+      if (profiles.length <= 1) throw Error("Cannot delete the only profile.");
       if (
         !confirm(
           `Delete profile "${current.name}" and all its saves? This cannot be undone.`,
         )
       )
         return;
+      if (current.kind === "cloud") {
+        if (!current.cloudId)
+          throw Error("Cloud profile is missing its server id.");
+        if (!transport || !user)
+          throw Error("Sign in to delete a cloud profile.");
+        await transport.deleteProfile(current.cloudId);
+      }
       const repo = new ProfileRepository(storage);
       await repo.remove(current.id);
       const remaining = await repo.list();
@@ -180,6 +246,67 @@
     });
   }
 
+  function createAccount() {
+    void runData(async () => {
+      const email = accountEmail.trim();
+      if (!email) throw Error("Email is required.");
+      if (!accountPassword) throw Error("Password is required.");
+      if (!onsignup) throw Error("Account service is not ready.");
+      await onsignup(email, accountPassword);
+      accountPassword = "";
+    });
+  }
+
+  function signIn() {
+    void runData(async () => {
+      const email = accountEmail.trim();
+      if (!email) throw Error("Email is required.");
+      if (!accountPassword) throw Error("Password is required.");
+      if (!onsignin) throw Error("Account service is not ready.");
+      await onsignin(email, accountPassword);
+      accountPassword = "";
+    });
+  }
+
+  function signOut() {
+    void runData(async () => {
+      if (!onsignout) return;
+      await onsignout();
+      accountPassword = "";
+    });
+  }
+
+  function syncNow() {
+    void runData(async () => {
+      if (!onsyncnow) return;
+      await onsyncnow();
+    });
+  }
+
+  function uploadActiveProfile() {
+    void runData(async () => {
+      if (!onuploadactive) return;
+      await onuploadactive();
+    });
+  }
+
+  function startFresh() {
+    void runData(async () => {
+      if (!onstartfresh) return;
+      await onstartfresh();
+    });
+  }
+
+  function deleteAccount() {
+    void runData(async () => {
+      if (!accountPassword)
+        throw Error("Enter your password to delete the account.");
+      if (!ondeleteaccount) throw Error("Account service is not ready.");
+      await ondeleteaccount(accountPassword);
+      accountPassword = "";
+    });
+  }
+
   function switchSave(saveId: string) {
     void runData(async () => {
       if (!onswitchsave) return;
@@ -203,6 +330,7 @@
       const name = input.trim();
       if (!name) throw Error("Save name is required");
       await renameSave(storage, current.id, save.id, name);
+      await onlocalmutated?.();
       await onchanged?.();
       onnotice?.(`Renamed save to "${name}".`);
     });
@@ -212,11 +340,10 @@
     void runData(async () => {
       const storage = requireDb();
       const current = requireProfile();
-      if (
-        !confirm(`Delete save "${save.name}"? This cannot be undone.`)
-      )
+      if (!confirm(`Delete save "${save.name}"? This cannot be undone.`))
         return;
       await removeSave(storage, current.id, save.id);
+      await onlocalmutated?.();
       if (save.active) await onreload?.();
       else await onchanged?.();
       onnotice?.(`Deleted save "${save.name}".`);
@@ -252,6 +379,7 @@
         current.id,
         bytes,
       );
+      await onlocalmutated?.();
       await onchanged?.();
       onnotice?.(`Imported save "${imported.name}".`);
     });
@@ -300,7 +428,9 @@
   {:else}
     <div class="autosave-line">
       {#if lastSavedAt}
-        <p class="small" role="status">Saved locally · {formatWhen(lastSavedAt)}</p>
+        <p class="small" role="status">
+          Saved locally · {formatWhen(lastSavedAt)}
+        </p>
       {:else}
         <p class="small muted">Nothing saved yet.</p>
       {/if}
@@ -355,7 +485,7 @@
                 Switch to {item.name}
               </button>
             {/if}
-            {#if item.kind === "local" && onsyncprofile}
+            {#if item.kind === "local" && user && onsyncprofile}
               <button
                 class="ghost"
                 type="button"
@@ -378,6 +508,113 @@
           New profile
         </button>
       </div>
+    </section>
+
+    <section class="panel-section" aria-label="Account">
+      <div class="panel-head">
+        <h3>Account</h3>
+        <p class="muted small">
+          Sync profiles between devices with a hosted account.
+        </p>
+      </div>
+      {#if !user}
+        <div class="account-form">
+          <label class="field">
+            <span>Email</span>
+            <input
+              type="email"
+              name="account-email"
+              autocomplete="email"
+              bind:value={accountEmail}
+              disabled={locked}
+            />
+          </label>
+          <label class="field">
+            <span>Password</span>
+            <input
+              type="password"
+              name="account-password"
+              autocomplete="current-password"
+              bind:value={accountPassword}
+              disabled={locked}
+            />
+          </label>
+          <div class="row">
+            <button type="button" disabled={locked} onclick={createAccount}>
+              Create account
+            </button>
+            <button
+              class="secondary"
+              type="button"
+              disabled={locked}
+              onclick={signIn}
+            >
+              Sign in
+            </button>
+          </div>
+        </div>
+      {:else}
+        <p class="small account-email"><strong>{user.email}</strong></p>
+        {#if pendingSignup}
+          <p class="muted small">
+            Your account is ready. Choose what to do with this device's profiles
+            — nothing is uploaded until you choose.
+          </p>
+          <div class="row">
+            <button
+              type="button"
+              disabled={locked}
+              onclick={uploadActiveProfile}
+            >
+              Upload active profile
+            </button>
+            <button
+              class="secondary"
+              type="button"
+              disabled={locked}
+              onclick={startFresh}
+            >
+              Start fresh
+            </button>
+          </div>
+        {/if}
+        <p class="small account-status" role="status">{statusLabel}</p>
+        <div class="row">
+          <button type="button" disabled={locked} onclick={syncNow}>
+            Sync now
+          </button>
+          <button
+            class="secondary"
+            type="button"
+            disabled={locked}
+            onclick={signOut}
+          >
+            Sign out
+          </button>
+        </div>
+        <div class="account-form">
+          <label class="field">
+            <span>Password</span>
+            <input
+              type="password"
+              name="account-delete-password"
+              autocomplete="current-password"
+              bind:value={accountPassword}
+              disabled={locked}
+            />
+          </label>
+          <div class="row">
+            <button
+              class="danger"
+              type="button"
+              disabled={locked}
+              onclick={deleteAccount}
+            >
+              Delete account
+            </button>
+          </div>
+        </div>
+      {/if}
     </section>
 
     <section class="panel-section" aria-label="Saves">
@@ -600,6 +837,45 @@
     align-items: center;
     min-width: 0;
   }
+  .account-form {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  .account-email,
+  .account-status {
+    overflow-wrap: anywhere;
+  }
+  .account-status {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    padding: 8px 10px;
+    background: var(--panel);
+    color: var(--panel-fg);
+  }
+  .field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .field input {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    min-height: 40px;
+    padding: 8px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-control);
+    background: var(--panel);
+    color: var(--panel-fg);
+    font: var(--font-body);
+    font-size: 16px;
+    line-height: 1.25;
+  }
   .muted {
     color: var(--muted);
   }
@@ -683,9 +959,13 @@
       font-size: 13px;
     }
     .small,
-    .plain-list small {
+    .plain-list small,
+    .field {
       font-size: 13px;
       line-height: 1.4;
+    }
+    .field input {
+      min-height: 44px;
     }
     h3 {
       font-size: 20px;

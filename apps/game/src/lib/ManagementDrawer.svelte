@@ -752,6 +752,8 @@
     flex-direction: column;
     gap: 12px;
     min-width: 0;
+    max-width: 100%;
+    overflow-x: clip;
   }
   .drawer-panel:focus-visible {
     outline: 2px solid var(--accent);
