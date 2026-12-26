@@ -50,8 +50,7 @@ async function buildWorkspace(
   let snapshot = profile.activeSaveId
     ? snapshots.find((item) => item.save.id === profile.activeSaveId)
     : undefined;
-  if (!snapshot && snapshots.length)
-    snapshot = snapshots[snapshots.length - 1];
+  if (!snapshot && snapshots.length) snapshot = snapshots[snapshots.length - 1];
   if (!snapshot) {
     const saveId = await nextFreeSaveId(db);
     snapshot = await studioRepo.createSave({ id: saveId, seed: 42 });
@@ -118,27 +117,23 @@ export async function renameSave(
 ): Promise<void> {
   const cleanName = typeof name === "string" ? name.trim() : "";
   if (!cleanName) throw Error("Save name is required");
-  await db.transaction(
-    "rw",
-    [db.studioSaves, db.profiles],
-    async () => {
-      const row = await db.studioSaves.get(saveId);
-      if (!row || normalizedProfileId(row) !== profileId)
-        throw Error(`Studio save ${saveId} not found`);
-      const now = Date.now();
-      await db.studioSaves.put({
-        ...row,
-        name: cleanName,
-        updatedAt: nextUpdatedAt(row.updatedAt, now),
+  await db.transaction("rw", [db.studioSaves, db.profiles], async () => {
+    const row = await db.studioSaves.get(saveId);
+    if (!row || normalizedProfileId(row) !== profileId)
+      throw Error(`Studio save ${saveId} not found`);
+    const now = Date.now();
+    await db.studioSaves.put({
+      ...row,
+      name: cleanName,
+      updatedAt: nextUpdatedAt(row.updatedAt, now),
+    });
+    const profile = await db.profiles.get(profileId);
+    if (profile)
+      await db.profiles.put({
+        ...profile,
+        updatedAt: nextUpdatedAt(profile.updatedAt, now),
       });
-      const profile = await db.profiles.get(profileId);
-      if (profile)
-        await db.profiles.put({
-          ...profile,
-          updatedAt: nextUpdatedAt(profile.updatedAt, now),
-        });
-    },
-  );
+  });
 }
 
 /**

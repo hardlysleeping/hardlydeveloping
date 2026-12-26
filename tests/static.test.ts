@@ -13,11 +13,17 @@ async function fixtureDist(t: test.TestContext) {
   const dist = await mkdtemp(join(tmpdir(), "hardly-static-"));
   t.after(() => rm(dist, { recursive: true, force: true }));
   await mkdir(join(dist, "_astro"), { recursive: true });
-  await writeFile(join(dist, "index.html"), "<!doctype html><title>Port Juniper</title>");
+  await writeFile(
+    join(dist, "index.html"),
+    "<!doctype html><title>Port Juniper</title>",
+  );
   await writeFile(join(dist, "manifest.webmanifest"), "{}");
   await writeFile(join(dist, "icon-192.png"), "png");
   await writeFile(join(dist, "logo.svg"), "<svg></svg>");
-  await writeFile(join(dist, "sw.js"), "self.addEventListener('fetch', () => {});");
+  await writeFile(
+    join(dist, "sw.js"),
+    "self.addEventListener('fetch', () => {});",
+  );
   await writeFile(join(dist, "app.js"), "console.log('app');");
   await writeFile(join(dist, "app.css"), "body{}");
   await writeFile(join(dist, "_astro", "app-abc.js"), "console.log('astro');");
@@ -31,7 +37,10 @@ test("readStatic resolves the shell, typed assets and manifest bytes", async (t)
   const root = await readStatic(dist, "/");
   assert.ok(root);
   assert.equal(root.contentType, "text/html; charset=utf-8");
-  assert.equal(root.body.toString("utf8"), "<!doctype html><title>Port Juniper</title>");
+  assert.equal(
+    root.body.toString("utf8"),
+    "<!doctype html><title>Port Juniper</title>",
+  );
 
   const manifest = await readStatic(dist, "/manifest.webmanifest");
   assert.ok(manifest);
@@ -39,7 +48,10 @@ test("readStatic resolves the shell, typed assets and manifest bytes", async (t)
   assert.equal(manifest.body.toString("utf8"), "{}");
 
   assert.equal(contentTypeFor("/icon-192.png"), "image/png");
-  assert.equal(contentTypeFor("/_astro/app-abc.js"), "text/javascript; charset=utf-8");
+  assert.equal(
+    contentTypeFor("/_astro/app-abc.js"),
+    "text/javascript; charset=utf-8",
+  );
   assert.equal(contentTypeFor("/_astro/app-x.css"), "text/css; charset=utf-8");
   assert.equal(contentTypeFor("/logo.svg"), "image/svg+xml");
 
@@ -63,7 +75,9 @@ test("staticHeaders marks fingerprinted assets immutable and shells no-cache", (
     "Cache-Control": "no-cache",
   });
   assert.deepEqual(staticHeaders("/"), { "Cache-Control": "no-cache" });
-  assert.deepEqual(staticHeaders("/index.html"), { "Cache-Control": "no-cache" });
+  assert.deepEqual(staticHeaders("/index.html"), {
+    "Cache-Control": "no-cache",
+  });
 });
 
 test("readStatic refuses traversal, encoded traversal, null bytes and missing files", async (t) => {

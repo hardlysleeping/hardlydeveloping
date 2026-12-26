@@ -221,14 +221,10 @@ function sameVersionContent(
   existing: StoredArtifactVersion,
   incoming: ArtifactVersionRecord,
 ): boolean {
-  return (
-    stableJson(toArtifactVersionRecord(existing)) === stableJson(incoming)
-  );
+  return stableJson(toArtifactVersionRecord(existing)) === stableJson(incoming);
 }
 
-function limitsFromOptions(
-  opts?: ImportSaveOptions,
-): BundleLimits | undefined {
+function limitsFromOptions(opts?: ImportSaveOptions): BundleLimits | undefined {
   if (!opts) return undefined;
   if (opts.limits) return opts.limits;
   if (
@@ -324,9 +320,7 @@ export class DataTransferRepository {
       throw Error(`Studio save ${saveId} not found`);
     const compact = compactFromRow(row);
     const { artifacts, versions } = await scopedRecords(this.db, profileId);
-    return encodeSaveFile(
-      buildSaveFile(saveId, compact, artifacts, versions),
-    );
+    return encodeSaveFile(buildSaveFile(saveId, compact, artifacts, versions));
   }
 
   async importSave(
@@ -459,13 +453,8 @@ export class DataTransferRepository {
           await this.db.versions.add(clone(version));
         await this.db.studioSaves.add(clone(newRow));
 
-        const updatedAt = Math.max(
-          Date.now(),
-          (profileRow.updatedAt ?? 0) + 1,
-        );
-        await this.db.profiles.put(
-          clone({ ...profileRow, updatedAt }),
-        );
+        const updatedAt = Math.max(Date.now(), (profileRow.updatedAt ?? 0) + 1);
+        await this.db.profiles.put(clone({ ...profileRow, updatedAt }));
 
         const compact = compactFromRow(newRow);
         const scoped = await scopedRecords(this.db, profileId);
@@ -527,20 +516,15 @@ export class DataTransferRepository {
           existingProfiles.map((profile) => profile.id),
         );
         let profileId = newLocalProfileId();
-        while (takenProfileIds.has(profileId))
-          profileId = newLocalProfileId();
+        while (takenProfileIds.has(profileId)) profileId = newLocalProfileId();
 
         const existingSaves = await this.db.studioSaves.toArray();
         const existingArtifacts = await this.db.artifacts.toArray();
         const existingVersions = await this.db.versions.toArray();
 
         const saveTaken = new Set(existingSaves.map((row) => row.id));
-        const artifactTaken = new Set(
-          existingArtifacts.map((row) => row.id),
-        );
-        const versionTaken = new Set(
-          existingVersions.map((row) => row.id),
-        );
+        const artifactTaken = new Set(existingArtifacts.map((row) => row.id));
+        const versionTaken = new Set(existingVersions.map((row) => row.id));
         const saveMap = new Map<string, string>();
         for (const compact of bundle.saves) {
           saveTaken.add(compact.save.id);
@@ -581,11 +565,7 @@ export class DataTransferRepository {
               ownerSaveId:
                 artifact.ownerSaveId === null
                   ? null
-                  : requireMapped(
-                      saveMap,
-                      artifact.ownerSaveId,
-                      "save",
-                    ),
+                  : requireMapped(saveMap, artifact.ownerSaveId, "save"),
             });
             return { ...parsed, profileId };
           },
@@ -671,12 +651,9 @@ export class DataTransferRepository {
         };
 
         await this.db.profiles.add(clone(profile));
-        for (const row of saveRows)
-          await this.db.studioSaves.add(clone(row));
-        for (const row of artifactRows)
-          await this.db.artifacts.add(clone(row));
-        for (const row of versionRows)
-          await this.db.versions.add(clone(row));
+        for (const row of saveRows) await this.db.studioSaves.add(clone(row));
+        for (const row of artifactRows) await this.db.artifacts.add(clone(row));
+        for (const row of versionRows) await this.db.versions.add(clone(row));
         return clone(profile);
       },
     );

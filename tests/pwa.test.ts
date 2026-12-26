@@ -114,7 +114,10 @@ test("buildServiceWorker writes a versioned precache and offline fetch policy", 
   assert.notEqual(changed.buildId, first.buildId);
   assert.notEqual(await readFile(swPath, "utf8"), source);
   const changedSource = await readFile(swPath, "utf8");
-  assert.match(changedSource, new RegExp(`hardlydeveloping-${changed.buildId}`));
+  assert.match(
+    changedSource,
+    new RegExp(`hardlydeveloping-${changed.buildId}`),
+  );
   assert.ok(!changedSource.includes(`hardlydeveloping-${first.buildId}`));
 });
 
@@ -123,9 +126,15 @@ test("the Astro shell advertises the manifest, theme colour and touch icon", asy
     new URL("../apps/game/src/pages/index.astro", import.meta.url),
     "utf8",
   );
-  assert.match(source, /<link[^>]+rel="manifest"[^>]+href="\/manifest\.webmanifest"/);
+  assert.match(
+    source,
+    /<link[^>]+rel="manifest"[^>]+href="\/manifest\.webmanifest"/,
+  );
   assert.match(source, /<meta[^>]+name="theme-color"[^>]+content="#0c090e"/);
-  assert.match(source, /<link[^>]+rel="apple-touch-icon"[^>]+href="\/icon-192\.png"/);
+  assert.match(
+    source,
+    /<link[^>]+rel="apple-touch-icon"[^>]+href="\/icon-192\.png"/,
+  );
 });
 
 test("Studio registers the service worker in production only", async () => {
@@ -134,6 +143,9 @@ test("Studio registers the service worker in production only", async () => {
     "utf8",
   );
   assert.match(source, /import\.meta\.env\.PROD/);
-  assert.match(source, /"serviceWorker"\s+in\s+navigator|navigator\.serviceWorker/);
+  assert.match(
+    source,
+    /"serviceWorker"\s+in\s+navigator|navigator\.serviceWorker/,
+  );
   assert.match(source, /register\("\/sw\.js"\)/);
 });

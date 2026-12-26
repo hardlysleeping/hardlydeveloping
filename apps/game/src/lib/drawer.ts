@@ -41,7 +41,8 @@ export const DRAWER_PANELS: readonly Readonly<{
   Object.freeze({ id: "data" as const, label: "Data" }),
 ]);
 
-export type DrawerPanelId = "board" | "decisions" | "work" | "settings" | "data";
+export type DrawerPanelId =
+  "board" | "decisions" | "work" | "settings" | "data";
 
 /** Roving-tab keyboard rules for the drawer's panel list. */
 export function panelForKey(

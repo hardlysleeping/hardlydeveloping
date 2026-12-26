@@ -130,7 +130,11 @@ function parseHeader(
     invalidBundle(
       `unsupported version ${typeof obj.version === "number" ? obj.version : JSON.stringify(obj.version)}; expected ${FORMAT_VERSION}`,
     );
-  return expectShape(obj, path, format === SAVE_FORMAT ? SAVE_KEYS : PROFILE_KEYS);
+  return expectShape(
+    obj,
+    path,
+    format === SAVE_FORMAT ? SAVE_KEYS : PROFILE_KEYS,
+  );
 }
 
 function parseCompactSave(raw: unknown, path: string): CompactSave {
@@ -329,10 +333,7 @@ export function validateProfileBundle(raw: unknown): ProfileBundle {
     if (obj.activeSaveId === null) activeSaveId = null;
     else if (isPrefixedId(obj.activeSaveId, "save"))
       activeSaveId = obj.activeSaveId;
-    else
-      invalidBundle(
-        "profileBundle.activeSaveId must be a save ID or null",
-      );
+    else invalidBundle("profileBundle.activeSaveId must be a save ID or null");
     const saves = expectArray(
       obj.saves,
       "profileBundle.saves",
@@ -404,8 +405,7 @@ export function referencedForSave(
   );
   const selectedVersions = versions.filter(
     (version) =>
-      selectedArtifactIds.has(version.artifactId) ||
-      versionIds.has(version.id),
+      selectedArtifactIds.has(version.artifactId) || versionIds.has(version.id),
   );
   return { artifacts: selectedArtifacts, versions: selectedVersions };
 }
@@ -460,7 +460,10 @@ export function encodeProfileBundle(bundle: ProfileBundle): Uint8Array {
   return gzipJson(validated);
 }
 
-function inflateBounded(bytes: Uint8Array, maxDecodedBytes: number): Uint8Array {
+function inflateBounded(
+  bytes: Uint8Array,
+  maxDecodedBytes: number,
+): Uint8Array {
   const chunks: Uint8Array[] = [];
   let total = 0;
   let finished = false;
@@ -505,8 +508,7 @@ function inflateBounded(bytes: Uint8Array, maxDecodedBytes: number): Uint8Array 
 function decodeEnvelope(bytes: Uint8Array, limits?: BundleLimits): unknown {
   if (!(bytes instanceof Uint8Array))
     return invalidBundle("bundle bytes must be a Uint8Array");
-  const maxCompressed =
-    limits?.maxCompressedBytes ?? MAX_COMPRESSED_BYTES;
+  const maxCompressed = limits?.maxCompressedBytes ?? MAX_COMPRESSED_BYTES;
   const maxDecoded = limits?.maxDecodedBytes ?? MAX_DECODED_BYTES;
   if (bytes.length > maxCompressed)
     throw new BundleError(

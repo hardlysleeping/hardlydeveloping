@@ -296,8 +296,7 @@ test("decoder rejects wrong format/version, extra actions, secrets, oversize and
     tooLarge,
   );
   assert.throws(
-    () =>
-      decodeProfileBundle(gzipSync(new Uint8Array(MAX_DECODED_BYTES + 1))),
+    () => decodeProfileBundle(gzipSync(new Uint8Array(MAX_DECODED_BYTES + 1))),
     tooLarge,
   );
 });
@@ -469,8 +468,7 @@ test("import save remaps colliding save id, reuses identical records and rolls b
     const beforeFailure = await counts(db);
     const beforeProfile = await profiles.get(profile.id);
     const broken = structuredClone(fixtureSaveFileWithUnrelatedArtifact());
-    broken.snapshot.save.rngState =
-      (broken.snapshot.save.rngState + 1) >>> 0;
+    broken.snapshot.save.rngState = (broken.snapshot.save.rngState + 1) >>> 0;
     await assert.rejects(
       () => transfer.importSave(profile.id, encodeRaw(broken)),
       /invalid|metadata|rng/i,

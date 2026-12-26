@@ -51,7 +51,8 @@ export async function readStatic(
   distDir: string,
   requestPath: string,
 ): Promise<{ body: Buffer; contentType: string } | null> {
-  if (typeof requestPath !== "string" || requestPath.includes("\0")) return null;
+  if (typeof requestPath !== "string" || requestPath.includes("\0"))
+    return null;
   let decoded: string;
   try {
     decoded = decodeURIComponent(requestPath);
