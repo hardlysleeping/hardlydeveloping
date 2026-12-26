@@ -16,10 +16,12 @@ import { newStudio } from "../packages/core/src/studio.ts";
 import {
   DEFAULT_PROFILE_ID,
   DEFAULT_SAVE_NAME,
+  DataTransferRepository,
   HardlyDatabase,
   PortfolioRepository,
   ProfileRepository,
   StudioRepository,
+  decodeProfileBundle,
 } from "../packages/persistence/src/index.ts";
 
 let dbCounter = 0;
@@ -452,6 +454,124 @@ test("deleting a profile removes only its data and refuses the last profile", as
       () => profiles.remove(DEFAULT_PROFILE_ID),
       /only profile/,
     );
+  } finally {
+    await cleanup(db);
+  }
+});
+
+test("profile names are capped at 80 characters when created or renamed", async () => {
+  const db = await openDb("name-cap");
+  try {
+    const profiles = new ProfileRepository(db);
+    await profiles.ensureDefault();
+    const exact = await profiles.create("x".repeat(80));
+    assert.equal(exact.name.length, 80);
+    await assert.rejects(
+      () => profiles.create("x".repeat(81)),
+      /80 characters or fewer/,
+    );
+    await assert.rejects(
+      () => profiles.create("   "),
+      /Profile name is required/,
+    );
+    const renamed = await profiles.rename(exact.id, "y".repeat(80));
+    assert.equal(renamed.name.length, 80);
+    await assert.rejects(
+      () => profiles.rename(exact.id, "y".repeat(81)),
+      /80 characters or fewer/,
+    );
+    assert.equal((await profiles.get(exact.id))?.name.length, 80);
+  } finally {
+    await cleanup(db);
+  }
+});
+
+test("profile-scoped studio and portfolio mutations mark cloud profiles dirty transactionally", async () => {
+  const db = await openDb("transactional-dirty");
+  try {
+    const profiles = new ProfileRepository(db);
+    const local = await profiles.ensureDefault();
+    const cloud = await profiles.create("Cloud", {
+      kind: "cloud",
+      cloudId: "cloud_dirty",
+    });
+    const reset = () =>
+      profiles.setCloud(cloud.id, {
+        kind: "cloud",
+        cloudId: "cloud_dirty",
+        baseRevision: 1,
+        dirty: false,
+      });
+
+    const studio = new StudioRepository(db, cloud.id);
+    const created = await studio.createSave({ id: "save_cloud", seed: 9 });
+    assert.equal((await profiles.get(cloud.id))?.dirty, true);
+    await reset();
+    await studio.applyAction("save_cloud", { type: "advance_day" }, []);
+    const afterAction = await profiles.get(cloud.id);
+    assert.equal(afterAction?.dirty, true);
+    assert.equal(afterAction?.baseRevision, 1);
+    await reset();
+    await profiles.setActiveSave(cloud.id, "save_cloud");
+    assert.equal((await profiles.get(cloud.id))?.dirty, true);
+    assert.equal(created.studio.day, 1);
+
+    const localStudio = new StudioRepository(db, local.id);
+    await localStudio.createSave({ id: "save_local", seed: 10 });
+    await localStudio.applyAction("save_local", { type: "advance_day" }, []);
+    assert.equal((await profiles.get(local.id))?.dirty, false);
+
+    await reset();
+    const { artifact, version } = await portfolioFixture();
+    const portfolio = new PortfolioRepository(db, cloud.id);
+    await portfolio.addArtifact(artifact);
+    assert.equal((await profiles.get(cloud.id))?.dirty, true);
+    await reset();
+    await portfolio.commitVersion(version);
+    assert.equal((await profiles.get(cloud.id))?.dirty, true);
+
+    const localPortfolio = new PortfolioRepository(db, local.id);
+    const localArtifact = parseArtifact({ ...artifact, id: "art_local_dirty" });
+    const localVersion = parseArtifactVersion({
+      ...version,
+      id: "ver_local_dirty_1",
+      artifactId: "art_local_dirty",
+    });
+    await localPortfolio.addArtifact(localArtifact);
+    await localPortfolio.commitVersion(localVersion);
+    assert.equal((await profiles.get(local.id))?.dirty, false);
+  } finally {
+    await cleanup(db);
+  }
+});
+
+test("export clamps already-stored profile and save names above 80 characters", async () => {
+  const db = await openDb("long-export");
+  try {
+    const profiles = new ProfileRepository(db);
+    const profile = await profiles.ensureDefault();
+    const transfer = new DataTransferRepository(db);
+    const studio = new StudioRepository(db, profile.id);
+    await studio.createSave({ id: "save_long", seed: 11 });
+    const saveRow = await db.studioSaves.get("save_long");
+    assert.ok(saveRow);
+    await db.studioSaves.put({
+      ...saveRow,
+      name: "S".repeat(100),
+    });
+    const profileRow = await db.profiles.get(profile.id);
+    assert.ok(profileRow);
+    await db.profiles.put({
+      ...profileRow,
+      name: "P".repeat(100),
+    });
+    const bundle = decodeProfileBundle(
+      await transfer.exportProfile(profile.id),
+    );
+    assert.equal(bundle.name.length, 80);
+    assert.equal(bundle.name, "P".repeat(80));
+    assert.equal(bundle.saves[0]?.slot.name.length, 80);
+    assert.equal(bundle.saves[0]?.slot.name, "S".repeat(80));
   } finally {
     await cleanup(db);
   }

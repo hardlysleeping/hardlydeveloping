@@ -296,3 +296,57 @@ test("formatBytes renders exported sizes compactly", () => {
   assert.equal(formatBytes(2 * 1024 * 1024), "2 MB");
   assert.equal(formatBytes(5.25 * 1024 * 1024 * 1024), "5.3 GB");
 });
+
+test("save rename and removal cap names and dirty cloud profiles inside their transaction", async () => {
+  const db = await openDb("save-dirty");
+  try {
+    const profiles = new ProfileRepository(db);
+    const local = await profiles.ensureDefault();
+    const localWs = await switchWorkspace(db, local.id);
+    await renameSave(db, local.id, localWs.snapshot.save.id, "Local save");
+    assert.equal((await profiles.get(local.id))?.dirty, false);
+    await assert.rejects(
+      () => renameSave(db, local.id, localWs.snapshot.save.id, "x".repeat(81)),
+      /80 characters or fewer/,
+    );
+
+    const cloud = await profiles.create("Cloud", {
+      kind: "cloud",
+      cloudId: "cloud_workspace",
+    });
+    const cloudWs = await switchWorkspace(db, cloud.id);
+    const clean = await profiles.setCloud(cloud.id, {
+      kind: "cloud",
+      cloudId: "cloud_workspace",
+      baseRevision: 2,
+      dirty: false,
+    });
+    assert.equal(clean.dirty, false);
+    await renameSave(db, cloud.id, cloudWs.snapshot.save.id, "Cloud save");
+    const afterRename = await profiles.get(cloud.id);
+    assert.equal(afterRename?.dirty, true);
+    assert.ok((afterRename?.updatedAt ?? 0) > clean.updatedAt);
+    assert.equal(
+      (await db.studioSaves.get(cloudWs.snapshot.save.id))?.name,
+      "Cloud save",
+    );
+    await assert.rejects(
+      () => renameSave(db, cloud.id, cloudWs.snapshot.save.id, "y".repeat(81)),
+      /80 characters or fewer/,
+    );
+
+    const cleaned = await profiles.setCloud(cloud.id, {
+      kind: "cloud",
+      cloudId: "cloud_workspace",
+      baseRevision: 2,
+      dirty: false,
+    });
+    await removeSave(db, cloud.id, cloudWs.snapshot.save.id);
+    const afterRemove = await profiles.get(cloud.id);
+    assert.equal(afterRemove?.dirty, true);
+    assert.equal(afterRemove?.activeSaveId, null);
+    assert.ok((afterRemove?.updatedAt ?? 0) > cleaned.updatedAt);
+  } finally {
+    await cleanup(db);
+  }
+});

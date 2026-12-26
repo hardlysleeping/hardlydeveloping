@@ -5,6 +5,7 @@ import {
   PortfolioRepository,
   ProfileRepository,
   StudioRepository,
+  markProfileDirtyInTransaction,
   type HardlyDatabase,
   type SaveSlotSummary,
   type StoredArtifact,
@@ -117,6 +118,8 @@ export async function renameSave(
 ): Promise<void> {
   const cleanName = typeof name === "string" ? name.trim() : "";
   if (!cleanName) throw Error("Save name is required");
+  if (cleanName.length > 80)
+    throw Error("Save name must be 80 characters or fewer");
   await db.transaction("rw", [db.studioSaves, db.profiles], async () => {
     const row = await db.studioSaves.get(saveId);
     if (!row || normalizedProfileId(row) !== profileId)
@@ -128,11 +131,13 @@ export async function renameSave(
       updatedAt: nextUpdatedAt(row.updatedAt, now),
     });
     const profile = await db.profiles.get(profileId);
-    if (profile)
+    if (profile) {
       await db.profiles.put({
         ...profile,
         updatedAt: nextUpdatedAt(profile.updatedAt, now),
       });
+      await markProfileDirtyInTransaction(db, profileId, now);
+    }
   });
 }
 
@@ -188,6 +193,7 @@ export async function removeSave(
             profile.activeSaveId === saveId ? null : profile.activeSaveId,
           updatedAt: nextUpdatedAt(profile.updatedAt, now),
         });
+        await markProfileDirtyInTransaction(db, profileId, now);
       }
     },
   );

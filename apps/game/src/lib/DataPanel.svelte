@@ -168,6 +168,8 @@
       if (input === null) return;
       const name = input.trim();
       if (!name) throw Error("Profile name is required");
+      if (name.length > 80)
+        throw Error("Profile name must be 80 characters or fewer");
       const created = await new ProfileRepository(storage).create(name);
       if (onswitchprofile) await onswitchprofile(created.id);
       else {
@@ -185,6 +187,8 @@
       if (input === null) return;
       const name = input.trim();
       if (!name) throw Error("Profile name is required");
+      if (name.length > 80)
+        throw Error("Profile name must be 80 characters or fewer");
       if (current.kind === "cloud") {
         if (!current.cloudId)
           throw Error("Cloud profile is missing its server id.");
@@ -329,6 +333,8 @@
       if (input === null) return;
       const name = input.trim();
       if (!name) throw Error("Save name is required");
+      if (name.length > 80)
+        throw Error("Save name must be 80 characters or fewer");
       await renameSave(storage, current.id, save.id, name);
       await onlocalmutated?.();
       await onchanged?.();

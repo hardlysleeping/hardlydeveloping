@@ -39,6 +39,30 @@ function nextUpdatedAt(profile: StoredProfile, now = Date.now()): number {
   return Math.max(now, (profile.updatedAt ?? 0) + 1);
 }
 
+/** Mark profile-scoped state as dirty in the transaction that changed it. */
+export async function markProfileDirtyInTransaction(
+  db: HardlyDatabase,
+  id: string,
+  now = Date.now(),
+): Promise<StoredProfile | undefined> {
+  const row = await db.profiles.get(id);
+  if (!row || row.kind !== "cloud") return row;
+  const next = {
+    ...row,
+    dirty: true,
+    updatedAt: nextUpdatedAt(row, now),
+  };
+  await db.profiles.put(clone(next));
+  return next;
+}
+
+export function normalizeProfileName(name: unknown): string {
+  const clean = normalizeName(name);
+  if (clean.length > 80)
+    throw Error("Profile name must be 80 characters or fewer");
+  return clean;
+}
+
 export class ProfileRepository {
   private readonly db: HardlyDatabase;
 
@@ -108,7 +132,7 @@ export class ProfileRepository {
     name: string,
     init?: { kind?: ProfileKind; cloudId?: string | null },
   ): Promise<StoredProfile> {
-    const cleanName = normalizeName(name);
+    const cleanName = normalizeProfileName(name);
     const kind = init?.kind ?? "local";
     if (kind !== "local" && kind !== "cloud")
       throw Error("Profile kind must be local or cloud");
@@ -157,7 +181,7 @@ export class ProfileRepository {
   }
 
   async rename(id: string, name: string): Promise<StoredProfile> {
-    const cleanName = normalizeName(name);
+    const cleanName = normalizeProfileName(name);
     return this.mutate(id, (profile) => ({
       ...profile,
       name: cleanName,
@@ -224,6 +248,7 @@ export class ProfileRepository {
     return this.mutate(id, (profile) => ({
       ...profile,
       activeSaveId: saveId,
+      dirty: profile.kind === "cloud" ? true : profile.dirty,
       updatedAt: nextUpdatedAt(profile),
     }));
   }

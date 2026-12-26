@@ -606,3 +606,49 @@ test("import profile always creates a new profile and remaps save/artifact/versi
     await cleanup(db);
   }
 });
+
+test("importSave marks only a cloud profile dirty and export clamps stored long names", async () => {
+  const db = await openDb("import-dirty-export-long");
+  try {
+    const profiles = new ProfileRepository(db);
+    const local = await profiles.ensureDefault();
+    const cloud = await profiles.create("Cloud", {
+      kind: "cloud",
+      cloudId: "cloud_transfer",
+    });
+    const transfer = new DataTransferRepository(db);
+    const file = fixtureSaveFileWithUnrelatedArtifact();
+    const before = await profiles.get(cloud.id);
+    assert.ok(before);
+    await transfer.importSave(cloud.id, encodeSaveFile(file));
+    const after = await profiles.get(cloud.id);
+    assert.equal(after?.dirty, true);
+    assert.ok((after?.updatedAt ?? 0) >= before.updatedAt);
+
+    const localFile = JSON.parse(
+      JSON.stringify(file)
+        .replaceAll("art_cafe-1", "art_cafe-local")
+        .replaceAll("ver_cafe-1-1", "ver_cafe-local-1"),
+    ) as SaveFile;
+    await transfer.importSave(local.id, encodeSaveFile(localFile));
+    assert.equal((await profiles.get(local.id))?.dirty, false);
+
+    const cloudSave = (await db.studioSaves.toArray()).find(
+      (row) => row.profileId === cloud.id,
+    );
+    assert.ok(cloudSave);
+    await db.studioSaves.put({ ...cloudSave, name: "N".repeat(95) });
+    const storedProfile = await db.profiles.get(cloud.id);
+    assert.ok(storedProfile);
+    await db.profiles.put({ ...storedProfile, name: "L".repeat(95) });
+    const bundle = decodeProfileBundle(await transfer.exportProfile(cloud.id));
+    assert.equal(bundle.name.length, 80);
+    assert.equal(bundle.name, "L".repeat(80));
+    const slot = bundle.saves.find((entry) => entry.save.id === cloudSave.id);
+    assert.ok(slot);
+    assert.equal(slot.slot.name.length, 80);
+    assert.equal(slot.slot.name, "N".repeat(80));
+  } finally {
+    await cleanup(db);
+  }
+});

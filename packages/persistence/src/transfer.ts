@@ -36,6 +36,7 @@ import {
   type StoredProfile,
   type StoredStudioSave,
 } from "./db.ts";
+import { markProfileDirtyInTransaction } from "./profiles.ts";
 
 export type SaveSlotSummary = {
   id: string;
@@ -54,6 +55,16 @@ function clone<T>(value: T): T {
 
 function normalizedProfileId(row: { profileId?: string }): string {
   return row.profileId ?? DEFAULT_PROFILE_ID;
+}
+
+const BUNDLE_NAME_MAX = 80;
+
+function boundedBundleName(name: unknown, fallback: string): string {
+  const clean = typeof name === "string" ? name.trim() : "";
+  const value = clean || fallback;
+  return value.length > BUNDLE_NAME_MAX
+    ? value.slice(0, BUNDLE_NAME_MAX).trimEnd() || fallback
+    : value;
 }
 
 function normalizeStudioRow(row: StoredStudioSave): StoredStudioSave {
@@ -114,7 +125,7 @@ function compactFromRow(row: StoredStudioSave): CompactSave {
     );
   const save = toStudioSaveRecord(normalized);
   const slot = {
-    name: normalized.name ?? defaultSaveName(normalized.id),
+    name: boundedBundleName(normalized.name, defaultSaveName(normalized.id)),
     updatedAt: normalized.updatedAt ?? 0,
     revision: normalized.revision,
   };
@@ -453,8 +464,10 @@ export class DataTransferRepository {
           await this.db.versions.add(clone(version));
         await this.db.studioSaves.add(clone(newRow));
 
-        const updatedAt = Math.max(Date.now(), (profileRow.updatedAt ?? 0) + 1);
+        const now = Date.now();
+        const updatedAt = Math.max(now, (profileRow.updatedAt ?? 0) + 1);
         await this.db.profiles.put(clone({ ...profileRow, updatedAt }));
+        await markProfileDirtyInTransaction(this.db, profileId, now);
 
         const compact = compactFromRow(newRow);
         const scoped = await scopedRecords(this.db, profileId);
@@ -488,7 +501,7 @@ export class DataTransferRepository {
     const bundle: ProfileBundle = {
       format: PROFILE_FORMAT,
       version: FORMAT_VERSION,
-      name: profile.name,
+      name: boundedBundleName(profile.name, "Profile"),
       activeSaveId: profile.activeSaveId,
       saves,
       artifacts,

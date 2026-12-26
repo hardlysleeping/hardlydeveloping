@@ -44,6 +44,7 @@ import {
   type StoredSave,
   type StoredStudioSave,
 } from "./db.ts";
+import { markProfileDirtyInTransaction } from "./profiles.ts";
 
 export type CreateSaveInput = {
   id: string;
@@ -232,15 +233,20 @@ export class PortfolioRepository {
   async addArtifact(artifact: ArtifactRecord): Promise<ArtifactRecord> {
     const parsed = parseArtifact(artifact);
     scanSecrets(parsed, "artifact");
-    await this.db.transaction("rw", this.db.artifacts, async () => {
-      if (await this.db.artifacts.get(parsed.id))
-        throw Error(`Artifact ${parsed.id} already exists`);
-      const stored: StoredArtifact = {
-        ...clone(parsed),
-        profileId: this.profileId,
-      };
-      await this.db.artifacts.add(clone(stored));
-    });
+    await this.db.transaction(
+      "rw",
+      [this.db.artifacts, this.db.profiles],
+      async () => {
+        if (await this.db.artifacts.get(parsed.id))
+          throw Error(`Artifact ${parsed.id} already exists`);
+        const stored: StoredArtifact = {
+          ...clone(parsed),
+          profileId: this.profileId,
+        };
+        await this.db.artifacts.add(clone(stored));
+        await markProfileDirtyInTransaction(this.db, this.profileId);
+      },
+    );
     return clone(parsed);
   }
 
@@ -255,7 +261,7 @@ export class PortfolioRepository {
     scanSecrets(parsed, "artifactVersion");
     await this.db.transaction(
       "rw",
-      [this.db.artifacts, this.db.versions],
+      [this.db.artifacts, this.db.versions, this.db.profiles],
       async () => {
         const artifact = await this.db.artifacts.get(parsed.artifactId);
         if (!artifact || normalizedProfileId(artifact) !== this.profileId)
@@ -274,6 +280,7 @@ export class PortfolioRepository {
             latestVersionId: parsed.id,
           }),
         );
+        await markProfileDirtyInTransaction(this.db, this.profileId);
       },
     );
     return clone(parsed);
@@ -467,24 +474,30 @@ export class StudioRepository {
       "createStudioSave",
     );
     scanSecrets(record, "createStudioSave");
-    return this.db.transaction("rw", this.db.studioSaves, async () => {
-      if (await this.db.studioSaves.get(saveId))
-        throw Error(`Studio save ${saveId} already exists`);
-      const existing = await this.db.studioSaves.toArray();
-      const updatedAt =
-        existing.reduce((max, row) => Math.max(max, row.updatedAt ?? 0), 0) + 1;
-      const row: StoredStudioSave = {
-        ...record,
-        revision: 0,
-        updatedAt,
-        studio,
-        actions: [],
-        profileId: this.profileId,
-        name: defaultSaveName(saveId),
-      };
-      await this.db.studioSaves.add(clone(row));
-      return toStudioSnapshot(row);
-    });
+    return this.db.transaction(
+      "rw",
+      [this.db.studioSaves, this.db.profiles],
+      async () => {
+        if (await this.db.studioSaves.get(saveId))
+          throw Error(`Studio save ${saveId} already exists`);
+        const existing = await this.db.studioSaves.toArray();
+        const updatedAt =
+          existing.reduce((max, row) => Math.max(max, row.updatedAt ?? 0), 0) +
+          1;
+        const row: StoredStudioSave = {
+          ...record,
+          revision: 0,
+          updatedAt,
+          studio,
+          actions: [],
+          profileId: this.profileId,
+          name: defaultSaveName(saveId),
+        };
+        await this.db.studioSaves.add(clone(row));
+        await markProfileDirtyInTransaction(this.db, this.profileId);
+        return toStudioSnapshot(row);
+      },
+    );
   }
 
   async applyAction(
@@ -492,16 +505,26 @@ export class StudioRepository {
     action: StudioAction,
     offers: readonly StudioOffer[],
   ): Promise<StudioSnapshot> {
-    return this.db.transaction("rw", this.db.studioSaves, async () => {
-      const row = await this.db.studioSaves.get(saveId);
-      if (!row || normalizedProfileId(row) !== this.profileId)
-        throw Error(`Studio save ${saveId} not found`);
-      const normalized = normalizeStudioRow(row);
-      const current = toStudioSnapshot(normalized);
-      const result = reduceStudio(current.studio, action, offers);
-      if (!result.ok) throw Error(result.error.message);
-      return this.commitNext(normalized, result.state, clone(action));
-    });
+    return this.db.transaction(
+      "rw",
+      [this.db.studioSaves, this.db.profiles],
+      async () => {
+        const row = await this.db.studioSaves.get(saveId);
+        if (!row || normalizedProfileId(row) !== this.profileId)
+          throw Error(`Studio save ${saveId} not found`);
+        const normalized = normalizeStudioRow(row);
+        const current = toStudioSnapshot(normalized);
+        const result = reduceStudio(current.studio, action, offers);
+        if (!result.ok) throw Error(result.error.message);
+        const snapshot = await this.commitNext(
+          normalized,
+          result.state,
+          clone(action),
+        );
+        await markProfileDirtyInTransaction(this.db, this.profileId);
+        return snapshot;
+      },
+    );
   }
 
   /**
@@ -546,7 +569,12 @@ export class StudioRepository {
       );
     return this.db.transaction(
       "rw",
-      [this.db.studioSaves, this.db.artifacts, this.db.versions],
+      [
+        this.db.studioSaves,
+        this.db.artifacts,
+        this.db.versions,
+        this.db.profiles,
+      ],
       async () => {
         const row = await this.db.studioSaves.get(saveId);
         if (!row || normalizedProfileId(row) !== this.profileId)
@@ -579,7 +607,13 @@ export class StudioRepository {
         await this.db.artifacts.put(
           clone({ ...storedArtifact, latestVersionId: version.id }),
         );
-        return this.commitNext(normalized, result.state, clone(action));
+        const snapshot = await this.commitNext(
+          normalized,
+          result.state,
+          clone(action),
+        );
+        await markProfileDirtyInTransaction(this.db, this.profileId);
+        return snapshot;
       },
     );
   }
