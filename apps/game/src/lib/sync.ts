@@ -175,22 +175,35 @@ export function createHttpTransport(fetchImpl?: typeof fetch): SyncTransport {
     });
   }
 
+  async function readJson<T>(response: Response): Promise<T> {
+    try {
+      return (await response.json()) as T;
+    } catch (error) {
+      if (error instanceof SyncError) throw error;
+      throw new SyncError("offline", 0, null);
+    }
+  }
+
+  async function readBytes(response: Response): Promise<Uint8Array> {
+    try {
+      return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      if (error instanceof SyncError) throw error;
+      throw new SyncError("offline", 0, null);
+    }
+  }
+
   async function readSummary(response: Response): Promise<CloudProfileSummary> {
-    return (await response.json()) as CloudProfileSummary;
+    return readJson<CloudProfileSummary>(response);
   }
 
   return {
     async me(): Promise<AuthUser | null> {
       try {
         const response = await send("/api/auth/me", { method: "GET" });
-        return (await response.json()) as AuthUser;
+        return await readJson<AuthUser>(response);
       } catch (error) {
-        if (
-          error instanceof SyncError &&
-          error.status === 401 &&
-          error.code === "unauthorized"
-        )
-          return null;
+        if (error instanceof SyncError && error.status === 401) return null;
         throw error;
       }
     },
@@ -199,14 +212,14 @@ export function createHttpTransport(fetchImpl?: typeof fetch): SyncTransport {
         email,
         password,
       });
-      return (await response.json()) as AuthUser;
+      return readJson<AuthUser>(response);
     },
     async login(email: string, password: string): Promise<AuthUser> {
       const response = await sendJson("/api/auth/login", "POST", {
         email,
         password,
       });
-      return (await response.json()) as AuthUser;
+      return readJson<AuthUser>(response);
     },
     async logout(): Promise<void> {
       await sendJson("/api/auth/logout", "POST");
@@ -216,9 +229,9 @@ export function createHttpTransport(fetchImpl?: typeof fetch): SyncTransport {
     },
     async listProfiles(): Promise<CloudProfileSummary[]> {
       const response = await send("/api/profiles", { method: "GET" });
-      const body = (await response.json()) as {
-        profiles?: CloudProfileSummary[];
-      };
+      const body = await readJson<{ profiles?: CloudProfileSummary[] }>(
+        response,
+      );
       return Array.isArray(body.profiles) ? body.profiles : [];
     },
     async createProfile(name: string): Promise<CloudProfileSummary> {
@@ -246,7 +259,7 @@ export function createHttpTransport(fetchImpl?: typeof fetch): SyncTransport {
       );
       const header = response.headers.get("X-Hardly-Revision");
       const parsed = header === null ? Number.NaN : Number.parseInt(header, 10);
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const bytes = await readBytes(response);
       return {
         revision: Number.isFinite(parsed) ? parsed : 0,
         bytes,
@@ -287,6 +300,12 @@ function randomBase36(length: number): string {
   let out = "";
   for (const byte of bytes) out += (byte % 36).toString(36);
   return out;
+}
+
+function clampProfileName(name: string): string {
+  const clean = name.trim();
+  if (clean.length <= 80) return clean || "Profile";
+  return clean.slice(0, 80).trimEnd() || "Profile";
 }
 
 function freshId(prefix: string, taken: Set<string>): string {
@@ -396,6 +415,103 @@ class ProfileChangedDuringSyncError extends Error {
 }
 
 type ProfileGuard = { updatedAt: number; dirty: boolean };
+
+async function preserveLocalDirtyInDb(
+  db: HardlyDatabase,
+  profileId: string,
+): Promise<StoredProfile | null> {
+  return db.transaction("rw", db.profiles, async () => {
+    const row = await db.profiles.get(profileId);
+    if (!row) return null;
+    if (row.dirty) return clone(row);
+    const next: StoredProfile = { ...row, dirty: true };
+    await db.profiles.put(clone(next));
+    return clone(next);
+  });
+}
+
+async function commitPulledProfileMetadataInDb(
+  db: HardlyDatabase,
+  profileId: string,
+  cloudId: string,
+  revision: number,
+  conflictNotice: string | null | undefined,
+  replaced: StoredProfile,
+  now: number,
+): Promise<{ profile: StoredProfile; keptDirty: boolean }> {
+  return db.transaction("rw", db.profiles, async () => {
+    const row = await db.profiles.get(profileId);
+    if (!row) throw Error(`Profile ${profileId} not found`);
+    if (row.dirty || row.updatedAt !== replaced.updatedAt) {
+      const next: StoredProfile = row.dirty
+        ? row.baseRevision === revision
+          ? row
+          : { ...row, baseRevision: revision }
+        : { ...row, dirty: true, baseRevision: revision };
+      if (next !== row) await db.profiles.put(clone(next));
+      return { profile: clone(next), keptDirty: true };
+    }
+    const next: StoredProfile = {
+      ...row,
+      kind: "cloud",
+      cloudId,
+      baseRevision: revision,
+      dirty: false,
+      lastSyncedAt: now,
+      conflictNotice: conflictNotice ?? null,
+      updatedAt: Math.max(Date.now(), (row.updatedAt ?? 0) + 1),
+    };
+    await db.profiles.put(clone(next));
+    return { profile: clone(next), keptDirty: false };
+  });
+}
+
+async function updateCleanProfileFromSummary(
+  db: HardlyDatabase,
+  profileId: string,
+  expected: ProfileGuard,
+  summary: CloudProfileSummary,
+  lastSyncedAt: number | null,
+  conflictNotice: string | null,
+): Promise<StoredProfile | null> {
+  return db.transaction("rw", db.profiles, async () => {
+    const row = await db.profiles.get(profileId);
+    if (!row) return null;
+    if (row.dirty || row.updatedAt !== expected.updatedAt) {
+      if (row.dirty) return clone(row);
+      const dirty: StoredProfile = { ...row, dirty: true };
+      await db.profiles.put(clone(dirty));
+      return clone(dirty);
+    }
+    const next: StoredProfile = {
+      ...row,
+      name: summary.name.trim().length ? summary.name.trim() : row.name,
+      kind: "cloud",
+      cloudId: summary.id,
+      baseRevision: summary.revision,
+      dirty: false,
+      lastSyncedAt,
+      conflictNotice: conflictNotice ?? null,
+      updatedAt: Math.max(Date.now(), (row.updatedAt ?? 0) + 1),
+    };
+    await db.profiles.put(clone(next));
+    return clone(next);
+  });
+}
+
+async function deleteLocalProfileRow(
+  db: HardlyDatabase,
+  profileId: string,
+): Promise<void> {
+  await db.transaction(
+    "rw",
+    [db.profiles, db.studioSaves, db.artifacts, db.versions],
+    async () => {
+      await removeScopedRows(db, new Set([profileId]));
+      await db.profiles.delete(profileId);
+    },
+  );
+}
 
 export async function replaceProfileFromBundle(
   db: HardlyDatabase,
@@ -590,7 +706,7 @@ export async function promoteProfileToCloud(
   if (!profile) throw Error(`Profile ${profileId} not found`);
   if (profile.kind === "cloud" && profile.cloudId) return profile;
   const bytes = await new DataTransferRepository(db).exportProfile(profileId);
-  const created = await transport.createProfile(profile.name);
+  const created = await transport.createProfile(clampProfileName(profile.name));
   let pushed: CloudProfileSummary;
   try {
     pushed = await transport.pushProfile(created.id, 0, bytes);
@@ -617,7 +733,7 @@ export async function createFreshCloudProfile(
   transport: SyncTransport,
   name: string,
 ): Promise<StoredProfile> {
-  const summary = await transport.createProfile(name);
+  const summary = await transport.createProfile(clampProfileName(name));
   const repo = new ProfileRepository(db);
   const created = await repo.create(summary.name, {
     kind: "cloud",
@@ -691,87 +807,131 @@ export async function reconcileOnLogin(
   }
   const remoteIds = new Set(remotes.map((summary) => summary.id));
   for (const summary of remotes) {
-    const local = existingByCloudId.get(summary.id);
-    if (local) {
-      if (local.dirty) continue;
-      if (summary.revision > local.baseRevision) {
-        const pulled = await transport.pullProfile(summary.id);
-        await replaceProfileFromBundle(
-          db,
-          local.id,
-          { ...summary, revision: pulled.revision },
-          pulled.bytes,
-        );
-        await repo.setCloud(local.id, {
-          kind: "cloud",
-          cloudId: summary.id,
-          baseRevision: pulled.revision,
-          dirty: false,
-          lastSyncedAt: Date.now(),
-          conflictNotice: local.conflictNotice,
-        });
-      } else {
-        if (summary.name !== local.name)
-          await repo.rename(local.id, summary.name);
-        await repo.setCloud(local.id, {
-          kind: "cloud",
-          cloudId: summary.id,
-          baseRevision: summary.revision,
-          dirty: false,
-          lastSyncedAt: local.lastSyncedAt,
-          conflictNotice: local.conflictNotice,
-        });
+    try {
+      const local = existingByCloudId.get(summary.id);
+      if (local) {
+        if (local.dirty) continue;
+        if (summary.revision > local.baseRevision) {
+          const pulled = await transport.pullProfile(summary.id);
+          const beforeReplace = await repo.get(local.id);
+          if (
+            !beforeReplace ||
+            beforeReplace.dirty ||
+            beforeReplace.updatedAt !== local.updatedAt
+          ) {
+            await preserveLocalDirtyInDb(db, local.id);
+            continue;
+          }
+          let replaced: StoredProfile;
+          try {
+            replaced = await replaceProfileFromBundle(
+              db,
+              local.id,
+              { ...summary, revision: pulled.revision },
+              pulled.bytes,
+              { updatedAt: local.updatedAt, dirty: local.dirty },
+            );
+          } catch (error) {
+            if (error instanceof ProfileChangedDuringSyncError) {
+              await preserveLocalDirtyInDb(db, local.id);
+              continue;
+            }
+            throw error;
+          }
+          await commitPulledProfileMetadataInDb(
+            db,
+            local.id,
+            summary.id,
+            pulled.revision,
+            local.conflictNotice,
+            replaced,
+            Date.now(),
+          );
+        } else {
+          await updateCleanProfileFromSummary(
+            db,
+            local.id,
+            { updatedAt: local.updatedAt, dirty: local.dirty },
+            summary,
+            local.lastSyncedAt,
+            local.conflictNotice,
+          );
+        }
+        continue;
       }
-      continue;
-    }
-    const created = await repo.create(summary.name, {
-      kind: "cloud",
-      cloudId: summary.id,
-    });
-    if (summary.revision > 0) {
-      const pulled = await transport.pullProfile(summary.id);
-      await replaceProfileFromBundle(
-        db,
-        created.id,
-        { ...summary, revision: pulled.revision },
-        pulled.bytes,
-      );
-      await repo.setCloud(created.id, {
+      let pulled: PulledBundle | null = null;
+      if (summary.revision > 0) {
+        pulled = await transport.pullProfile(summary.id);
+        decodeProfileBundle(pulled.bytes);
+      }
+      const created = await repo.create(summary.name, {
         kind: "cloud",
         cloudId: summary.id,
-        baseRevision: pulled.revision,
-        dirty: false,
-        lastSyncedAt: Date.now(),
-        conflictNotice: null,
       });
-    } else {
-      await repo.setCloud(created.id, {
-        kind: "cloud",
-        cloudId: summary.id,
-        baseRevision: summary.revision,
-        dirty: false,
-        lastSyncedAt: null,
-        conflictNotice: null,
-      });
+      try {
+        if (pulled) {
+          const replaced = await replaceProfileFromBundle(
+            db,
+            created.id,
+            { ...summary, revision: pulled.revision },
+            pulled.bytes,
+          );
+          await commitPulledProfileMetadataInDb(
+            db,
+            created.id,
+            summary.id,
+            pulled.revision,
+            null,
+            replaced,
+            Date.now(),
+          );
+        } else {
+          await repo.setCloud(created.id, {
+            kind: "cloud",
+            cloudId: summary.id,
+            baseRevision: summary.revision,
+            dirty: false,
+            lastSyncedAt: null,
+            conflictNotice: null,
+          });
+        }
+      } catch (error) {
+        await deleteLocalProfileRow(db, created.id);
+        throw error;
+      }
+    } catch {
+      /* Isolate this remote profile; keep reconciling the rest. */
     }
   }
 
-  const staleIds = new Set(
-    localProfiles
-      .filter(
-        (profile) =>
-          profile.kind === "cloud" &&
-          !profile.dirty &&
-          profile.cloudId !== null &&
-          !remoteIds.has(profile.cloudId),
-      )
-      .map((profile) => profile.id),
-  );
-  if (staleIds.size === 0) return;
+  const staleCandidates = localProfiles
+    .filter(
+      (profile) =>
+        profile.kind === "cloud" &&
+        !profile.dirty &&
+        profile.cloudId !== null &&
+        !remoteIds.has(profile.cloudId),
+    )
+    .map((profile) => profile.id);
+  if (staleCandidates.length === 0) return;
   await db.transaction(
     "rw",
     [db.profiles, db.studioSaves, db.artifacts, db.versions],
     async () => {
+      const current = await db.profiles.bulkGet(staleCandidates);
+      const staleIds = new Set(
+        current
+          .filter(
+            (row): row is StoredProfile =>
+              row !== undefined &&
+              row.kind === "cloud" &&
+              !row.dirty &&
+              row.cloudId !== null &&
+              !remoteIds.has(row.cloudId),
+          )
+          .map((row) => row.id),
+      );
+      if (staleIds.size === 0) return;
       await removeScopedRows(db, staleIds);
       await db.profiles.bulkDelete([...staleIds]);
       const active = readStoredActiveProfileId();
@@ -805,6 +965,8 @@ export class SyncEngine {
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly running = new Map<string, Promise<SyncOutcome>>();
   private readonly queued = new Set<string>();
+  private readonly scheduledRuns = new Map<string, Promise<void>>();
+  private readonly queuedTimers = new Set<ReturnType<typeof setTimeout>>();
   private disposed = false;
 
   constructor(
@@ -842,7 +1004,7 @@ export class SyncEngine {
       if (!this.pending.has(profileId)) return;
       this.pending.delete(profileId);
       if (this.disposed) return;
-      if (this.running.has(profileId)) {
+      if (this.running.has(profileId) || this.scheduledRuns.has(profileId)) {
         this.queued.add(profileId);
         return;
       }
@@ -853,7 +1015,7 @@ export class SyncEngine {
 
   private queueFollowUp(profileId: string): void {
     if (this.disposed) return;
-    if (this.running.has(profileId)) {
+    if (this.running.has(profileId) || this.scheduledRuns.has(profileId)) {
       this.queued.add(profileId);
       return;
     }
@@ -863,22 +1025,77 @@ export class SyncEngine {
   private finishRun(profileId: string, run: Promise<SyncOutcome>): void {
     if (this.running.get(profileId) === run) this.running.delete(profileId);
     if (this.disposed) return;
-    if (this.queued.delete(profileId)) void this.runScheduled(profileId);
+    if (this.scheduledRuns.has(profileId)) return;
+    if (this.queued.has(profileId)) this.kickQueued(profileId);
   }
 
-  private async runScheduled(profileId: string): Promise<void> {
-    try {
-      this.onSyncing?.(profileId);
-      const outcome = await this.syncProfile(profileId);
-      await this.onOutcome?.(outcome);
-    } catch {
-      /* Sync failures never block local play; the next trigger retries. */
-    }
+  private kickQueued(profileId: string): void {
+    if (this.disposed) return;
+    const timer = setTimeout(() => {
+      this.queuedTimers.delete(timer);
+      if (this.disposed) return;
+      if (this.running.has(profileId) || this.scheduledRuns.has(profileId))
+        return;
+      if (!this.queued.delete(profileId)) return;
+      void this.runScheduled(profileId);
+    }, 0);
+    this.queuedTimers.add(timer);
+  }
+
+  private runScheduled(profileId: string): Promise<void> {
+    const active = this.scheduledRuns.get(profileId);
+    if (active) return active;
+    let run!: Promise<void>;
+    run = Promise.resolve()
+      .then(() => this.runScheduledLoop(profileId))
+      .finally(() => {
+        if (this.scheduledRuns.get(profileId) === run)
+          this.scheduledRuns.delete(profileId);
+        if (
+          !this.disposed &&
+          this.queued.has(profileId) &&
+          !this.running.has(profileId)
+        )
+          this.kickQueued(profileId);
+      });
+    this.scheduledRuns.set(profileId, run);
+    return run;
+  }
+
+  private async runScheduledLoop(profileId: string): Promise<void> {
+    if (this.disposed) return;
+    do {
+      if (this.disposed) return;
+      let outcome: SyncOutcome | null = null;
+      try {
+        this.onSyncing?.(profileId);
+        outcome = await this.syncProfile(profileId);
+      } catch (error) {
+        try {
+          const current = await new ProfileRepository(this.db).get(profileId);
+          if (current)
+            outcome = this.offline(
+              current,
+              error instanceof SyncError ? error : undefined,
+            );
+        } catch {
+          /* Profile lookup itself failed; nothing to report. */
+        }
+      }
+      if (outcome) {
+        try {
+          await this.onOutcome?.(outcome);
+        } catch {
+          /* Outcome handler failures never block local play. */
+        }
+      }
+    } while (!this.disposed && this.queued.delete(profileId));
   }
 
   async flush(): Promise<void> {
     const pendingIds = [...this.pending];
     for (const id of pendingIds) {
+      if (this.disposed) return;
       const timer = this.timers.get(id);
       if (timer !== undefined) clearTimeout(timer);
       this.timers.delete(id);
@@ -888,9 +1105,11 @@ export class SyncEngine {
       ...pendingIds,
       ...this.queued,
       ...this.running.keys(),
+      ...this.scheduledRuns.keys(),
     ]);
     await Promise.all(
       [...ids].map(async (id) => {
+        if (this.disposed) return;
         if (
           !this.running.has(id) &&
           pendingIds.includes(id) &&
@@ -899,11 +1118,19 @@ export class SyncEngine {
           await this.runScheduled(id);
         while (
           !this.disposed &&
-          (this.running.has(id) || this.queued.has(id))
+          (this.running.has(id) ||
+            this.queued.has(id) ||
+            this.scheduledRuns.has(id))
         ) {
+          if (this.disposed) return;
           const current = this.running.get(id);
           if (current) {
             await current.catch(() => {});
+            continue;
+          }
+          const scheduled = this.scheduledRuns.get(id);
+          if (scheduled) {
+            await scheduled.catch(() => {});
             continue;
           }
           if (this.queued.delete(id)) await this.runScheduled(id);
@@ -916,8 +1143,11 @@ export class SyncEngine {
     this.disposed = true;
     for (const timer of this.timers.values()) clearTimeout(timer);
     this.timers.clear();
+    for (const timer of this.queuedTimers) clearTimeout(timer);
+    this.queuedTimers.clear();
     this.pending.clear();
     this.queued.clear();
+    this.scheduledRuns.clear();
   }
 
   private savedLocally(profile: StoredProfile): SyncOutcome {
@@ -965,9 +1195,9 @@ export class SyncEngine {
     const conflictName = buildConflictName(profile.name, this.now());
     const remotePull = await this.transport.pullProfile(cloudId);
     decodeProfileBundle(remotePull.bytes);
-    const localBytesRaw = await transfer.exportProfile(profile.id);
-    const localBundle = decodeProfileBundle(localBytesRaw);
-    const localBytes = encodeProfileBundle({
+    let localBytesRaw = await transfer.exportProfile(profile.id);
+    let localBundle = decodeProfileBundle(localBytesRaw);
+    let localBytes = encodeProfileBundle({
       ...localBundle,
       name: conflictName,
     });
@@ -976,6 +1206,19 @@ export class SyncEngine {
     let pushed: CloudProfileSummary;
     try {
       created = await this.transport.createProfile(conflictName);
+      const latest = await repo.get(profile.id);
+      if (
+        latest &&
+        (latest.updatedAt !== profile.updatedAt ||
+          latest.dirty !== profile.dirty)
+      ) {
+        localBytesRaw = await transfer.exportProfile(profile.id);
+        localBundle = decodeProfileBundle(localBytesRaw);
+        localBytes = encodeProfileBundle({
+          ...localBundle,
+          name: conflictName,
+        });
+      }
       pushed = await this.transport.pushProfile(created.id, 0, localBytes);
     } catch (error) {
       if (created) {
@@ -985,8 +1228,11 @@ export class SyncEngine {
           /* Best effort cleanup of the new remote conflict profile. */
         }
       }
-      if (error instanceof SyncError)
-        return this.offline((await repo.get(profile.id)) ?? profile, error);
+      const current =
+        (await this.preserveLocalDirty(profile.id)) ??
+        (await repo.get(profile.id)) ??
+        profile;
+      if (error instanceof SyncError) return this.offline(current, error);
       throw error;
     }
 
@@ -1009,24 +1255,42 @@ export class SyncEngine {
       conflictNotice: null,
     });
 
-    await replaceProfileFromBundle(
-      this.db,
-      profile.id,
-      { ...listed, revision: remotePull.revision },
-      remotePull.bytes,
-    );
+    let replaced: StoredProfile;
+    try {
+      replaced = await replaceProfileFromBundle(
+        this.db,
+        profile.id,
+        { ...listed, revision: remotePull.revision },
+        remotePull.bytes,
+        { updatedAt: profile.updatedAt, dirty: profile.dirty },
+      );
+    } catch (error) {
+      if (error instanceof ProfileChangedDuringSyncError) {
+        const current = await this.preserveLocalDirty(profile.id);
+        if (current) {
+          this.queueFollowUp(profile.id);
+          return this.savedLocally(current);
+        }
+      }
+      throw error;
+    }
     const conflictNotice = `Conflict copy created — ${conflictName}`;
-    const original = await repo.setCloud(profile.id, {
-      kind: "cloud",
+    const committed = await this.commitPulledMetadata(
+      profile.id,
       cloudId,
-      baseRevision: remotePull.revision,
-      dirty: false,
-      lastSyncedAt: this.now(),
+      remotePull.revision,
       conflictNotice,
-    });
+      replaced,
+    );
+    if (committed.keptDirty) {
+      const current =
+        (await this.preserveLocalDirty(profile.id)) ?? committed.profile;
+      this.queueFollowUp(profile.id);
+      return this.savedLocally(current);
+    }
     return {
       status: "conflict",
-      profile: original,
+      profile: committed.profile,
       conflictProfileId: conflictProfile.id,
       conflictName,
       message: conflictNotice,
@@ -1077,14 +1341,7 @@ export class SyncEngine {
   private async preserveLocalDirty(
     profileId: string,
   ): Promise<StoredProfile | null> {
-    return this.db.transaction("rw", this.db.profiles, async () => {
-      const row = await this.db.profiles.get(profileId);
-      if (!row) return null;
-      if (row.dirty) return clone(row);
-      const next: StoredProfile = { ...row, dirty: true };
-      await this.db.profiles.put(clone(next));
-      return clone(next);
-    });
+    return preserveLocalDirtyInDb(this.db, profileId);
   }
 
   private async commitPulledMetadata(
@@ -1094,27 +1351,15 @@ export class SyncEngine {
     conflictNotice: string | null | undefined,
     replaced: StoredProfile,
   ): Promise<{ profile: StoredProfile; keptDirty: boolean }> {
-    return this.db.transaction("rw", this.db.profiles, async () => {
-      const row = await this.db.profiles.get(profileId);
-      if (!row) throw Error(`Profile ${profileId} not found`);
-      if (row.dirty || row.updatedAt !== replaced.updatedAt) {
-        const next = row.dirty ? row : { ...row, dirty: true };
-        if (!row.dirty) await this.db.profiles.put(clone(next));
-        return { profile: clone(next), keptDirty: true };
-      }
-      const next: StoredProfile = {
-        ...row,
-        kind: "cloud",
-        cloudId,
-        baseRevision: revision,
-        dirty: false,
-        lastSyncedAt: this.now(),
-        conflictNotice: conflictNotice ?? null,
-        updatedAt: Math.max(Date.now(), (row.updatedAt ?? 0) + 1),
-      };
-      await this.db.profiles.put(clone(next));
-      return { profile: clone(next), keptDirty: false };
-    });
+    return commitPulledProfileMetadataInDb(
+      this.db,
+      profileId,
+      cloudId,
+      revision,
+      conflictNotice,
+      replaced,
+      this.now(),
+    );
   }
 
   private async pushProfile(
