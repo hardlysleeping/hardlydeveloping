@@ -317,6 +317,58 @@ test("login errors are generic, logout invalidates, expiry and rate limit work",
   assert.equal((await attempt()).status, 401);
 });
 
+test("auth rate limit counts credential attempts only, not me or unknown routes", async (t) => {
+  const cloud = await startCloud(t, {
+    rateLimit: { maxAttempts: 3, windowMs: 60_000 },
+  });
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    assert.equal((await cloud.get("/api/auth/me")).status, 401);
+    assert.equal((await cloud.get("/api/auth/not-a-route")).status, 404);
+  }
+  const signup = await cloud.signup("rate@example.com", "long-enough-1");
+  assert.equal(signup.status, 201);
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    assert.equal((await cloud.get("/api/auth/me", signup.cookie)).status, 200);
+  }
+  const wrong = () =>
+    cloud.post("/api/auth/login", {
+      email: "rate@example.com",
+      password: "wrong-enough-1",
+    });
+  assert.equal((await wrong()).status, 401);
+  assert.equal((await wrong()).status, 401);
+  const limited = await wrong();
+  assert.equal(limited.status, 429);
+  assert.equal(limited.json().error.code, "rate_limited");
+  assert.equal((await cloud.get("/api/auth/me", signup.cookie)).status, 200);
+  assert.equal((await cloud.get("/api/auth/not-a-route")).status, 404);
+});
+
+test("account deletion counts as a credential attempt", async (t) => {
+  const cloud = await startCloud(t, {
+    rateLimit: { maxAttempts: 2, windowMs: 60_000 },
+  });
+  const signup = await cloud.signup(
+    "delete-limit@example.com",
+    "long-enough-1",
+  );
+  assert.equal(signup.status, 201);
+  const wrong = await cloud.del(
+    "/api/account",
+    { password: "wrong-enough-1" },
+    signup.cookie,
+  );
+  assert.equal(wrong.status, 401);
+  const limited = await cloud.del(
+    "/api/account",
+    { password: "long-enough-1" },
+    signup.cookie,
+  );
+  assert.equal(limited.status, 429);
+  assert.equal(limited.json().error.code, "rate_limited");
+  assert.equal((await cloud.get("/api/auth/me", signup.cookie)).status, 200);
+});
+
 test("trustProxy rate limit keys on the left-most X-Forwarded-For client", async (t) => {
   const cloud = await startCloud(t, {
     rateLimit: { maxAttempts: 1, windowMs: 60_000 },

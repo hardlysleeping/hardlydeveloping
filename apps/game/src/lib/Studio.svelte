@@ -1207,7 +1207,10 @@
       await triggerSyncAll();
     } catch (reason) {
       if (isCancelled() || db !== instance) return;
-      if (reason instanceof SyncError && reason.code === "offline") {
+      if (
+        reason instanceof SyncError &&
+        (reason.code === "offline" || reason.status === 429)
+      ) {
         const cached = readCachedAuthUser();
         if (cached) {
           user = cached;

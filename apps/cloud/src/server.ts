@@ -355,7 +355,11 @@ export function createCloudServer(
     const method = (req.method ?? "GET").toUpperCase();
     const path = (req.url ?? "/").split("?")[0] ?? "/";
 
-    if (path.startsWith("/api/auth/")) {
+    const credentialAttempt =
+      (method === "POST" &&
+        (path === "/api/auth/signup" || path === "/api/auth/login")) ||
+      (method === "DELETE" && path === "/api/account");
+    if (credentialAttempt) {
       const limit = rateLimited(req, now());
       if (limit.limited) {
         req.resume();

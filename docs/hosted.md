@@ -44,8 +44,8 @@ Request limits enforced by the server:
   API keys or secrets.
 - Sync writes use `X-Hardly-Base-Revision` compare-and-swap; a mismatch returns
   `409` with the current revision and never overwrites the stored bundle.
-- Auth endpoints are rate limited per client IP (30 attempts per 15 minutes by
-  default).
+- Credential attempts (signup, login and account deletion) are rate limited per
+  client IP (30 attempts per 15 minutes by default).
 
 ### Proxies and `TRUST_PROXY`
 
