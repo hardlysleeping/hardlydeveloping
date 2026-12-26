@@ -36,6 +36,7 @@ import {
   replaceProfileFromBundle,
   type AuthUser,
   type CloudProfileSummary,
+  type SyncOutcome,
   type SyncTransport,
 } from "../apps/game/src/lib/sync.ts";
 
@@ -956,6 +957,303 @@ test("replaceProfileFromBundle rejects an invalid bundle without touching rows",
     assert.equal(after.studio.day, before.studio.day);
     assert.equal((await repo.get(promoted.id))?.name, workspace.profile.name);
   } finally {
+    await cleanup(db);
+  }
+});
+
+function deferred<T = void>(): {
+  promise: Promise<T>;
+  resolve: (value: T | undefined) => void;
+} {
+  let resolve!: (value: T | undefined) => void;
+  const promise = new Promise<T>((done) => {
+    resolve = (value) => done(value as T);
+  });
+  return { promise, resolve };
+}
+
+test("local edit during an in-flight push stays dirty and queued follow-up uploads it", async () => {
+  const backend = new FakeBackend();
+  const base = new FakeTransport(backend);
+  const db = await openDb("push-race");
+  const engines: SyncEngine[] = [];
+  let releaseSecond = () => {};
+  const secondGate = deferred();
+  const secondStarted = deferred();
+  let followUpOutcome: SyncOutcome | null = null;
+  const followUpDone = deferred<SyncOutcome>();
+  try {
+    const ws = await openWorkspace(db, null);
+    const repo = new ProfileRepository(db);
+    const saveId = ws.snapshot.save.id;
+    const promoted = await promoteProfileToCloud(db, base, ws.profile.id);
+    const remoteId = promoted.cloudId as string;
+    await renameSave(db, promoted.id, saveId, "Before push");
+    await repo.markDirty(promoted.id);
+
+    let pushes = 0;
+    const racing = Object.create(base) as SyncTransport;
+    racing.pushProfile = async (id, baseRevision, bytes) => {
+      pushes += 1;
+      if (pushes === 1) {
+        // The engine already exported `bytes`; mutate the local profile while
+        // this upload is still unresolved.
+        await renameSave(db, promoted.id, saveId, "Edited during push");
+        const previous = await repo.get(promoted.id);
+        await repo.markDirty(
+          promoted.id,
+          (previous?.updatedAt ?? 0) + 1_000_000,
+        );
+        return base.pushProfile(id, baseRevision, bytes);
+      }
+      if (pushes === 2) {
+        secondStarted.resolve();
+        await secondGate.promise;
+        return base.pushProfile(id, baseRevision, bytes);
+      }
+      return base.pushProfile(id, baseRevision, bytes);
+    };
+
+    const engine = new SyncEngine(db, racing, {
+      debounceMs: 100000,
+      now: () => Date.UTC(2026, 11, 25, 15, 0),
+      onOutcome: (outcome) => {
+        if (followUpOutcome === null) {
+          followUpOutcome = outcome;
+          followUpDone.resolve(outcome);
+        }
+      },
+    });
+    engines.push(engine);
+
+    const first = await engine.syncProfile(promoted.id);
+    assert.equal(first.status, "saved_locally");
+    assert.equal(first.profile.dirty, true);
+    assert.equal(first.profile.baseRevision, 2);
+    assert.equal(backend.profiles.get(remoteId)?.summary.revision, 2);
+    const firstRemote = decodeProfileBundle(
+      (await base.pullProfile(remoteId)).bytes,
+    );
+    assert.equal(firstRemote.saves[0]?.slot.name, "Before push");
+
+    await secondStarted.promise;
+    assert.equal(pushes, 2);
+    const stillDirty = await repo.get(promoted.id);
+    assert.equal(stillDirty?.dirty, true);
+    assert.equal(stillDirty?.baseRevision, 2);
+    assert.equal(
+      (await db.studioSaves.get(saveId))?.name,
+      "Edited during push",
+    );
+
+    releaseSecond = () => secondGate.resolve();
+    releaseSecond();
+    const second = await followUpDone.promise;
+    assert.equal(second.status, "synced");
+    const final = await repo.get(promoted.id);
+    assert.equal(final?.dirty, false);
+    assert.equal(final?.baseRevision, 3);
+    const finalRemote = decodeProfileBundle(
+      (await base.pullProfile(remoteId)).bytes,
+    );
+    assert.equal(finalRemote.saves[0]?.slot.name, "Edited during push");
+    assert.equal(backend.profiles.get(remoteId)?.summary.revision, 3);
+  } finally {
+    releaseSecond();
+    for (const engine of engines) engine.dispose();
+    await cleanup(db);
+  }
+});
+
+test("local edit during a clean pull is preserved, dirty and queued for conflict sync", async () => {
+  const backend = new FakeBackend();
+  const base = new FakeTransport(backend);
+  const db1 = await openDb("pull-race-1");
+  const db2 = await openDb("pull-race-2");
+  const engines: SyncEngine[] = [];
+  let releaseRemotePull = () => {};
+  const followUpPullGate = deferred();
+  const followUpPullStarted = deferred();
+  const followUpDone = deferred<SyncOutcome>();
+  try {
+    const ws1 = await openWorkspace(db1, null);
+    const repo1 = new ProfileRepository(db1);
+    const save1 = ws1.snapshot.save.id;
+    const promoted = await promoteProfileToCloud(db1, base, ws1.profile.id);
+    const remoteId = promoted.cloudId as string;
+
+    await openWorkspace(db2, null);
+    const repo2 = new ProfileRepository(db2);
+    await reconcileOnLogin(db2, base);
+    const cloud2 = (await repo2.list()).find((entry) => entry.kind === "cloud");
+    assert.ok(cloud2);
+    const ws2 = await openWorkspace(db2, cloud2.id);
+    await advance(db2, cloud2.id, ws2.snapshot.save.id);
+    await renameSave(db2, cloud2.id, ws2.snapshot.save.id, "Remote edit");
+    await repo2.markDirty(cloud2.id);
+    const engine2 = new SyncEngine(db2, base, {
+      now: () => Date.UTC(2026, 11, 25, 16, 0),
+    });
+    engines.push(engine2);
+    assert.equal((await engine2.syncProfile(cloud2.id)).status, "synced");
+    assert.equal(backend.profiles.get(remoteId)?.summary.revision, 2);
+
+    let pulls = 0;
+    const racing = Object.create(base) as SyncTransport;
+    racing.pullProfile = async (id) => {
+      pulls += 1;
+      if (pulls === 1) {
+        const pulled = await base.pullProfile(id);
+        // Mutate while the clean pull is still in flight for the engine. The
+        // save rename moves the profile timestamp before markDirty is called.
+        await renameSave(db1, promoted.id, save1, "Edited during pull");
+        return pulled;
+      }
+      if (pulls === 2) {
+        followUpPullStarted.resolve();
+        await followUpPullGate.promise;
+      }
+      return base.pullProfile(id);
+    };
+
+    let followUpSeen = false;
+    const engine1 = new SyncEngine(db1, racing, {
+      debounceMs: 100000,
+      now: () => Date.UTC(2026, 11, 25, 17, 0),
+      onOutcome: (outcome) => {
+        if (!followUpSeen) {
+          followUpSeen = true;
+          followUpDone.resolve(outcome);
+        }
+      },
+    });
+    engines.push(engine1);
+
+    const first = await engine1.syncProfile(promoted.id);
+    assert.equal(first.status, "saved_locally");
+    const afterFirst = await repo1.get(promoted.id);
+    assert.equal(afterFirst?.dirty, true);
+    assert.equal(afterFirst?.baseRevision, 1);
+    const preserved = await db1.studioSaves.get(save1);
+    assert.equal(preserved?.name, "Edited during pull");
+    assert.equal(preserved?.studio.day, 1);
+
+    await followUpPullStarted.promise;
+    assert.equal(pulls, 2);
+    const stillPreserved = await db1.studioSaves.get(save1);
+    assert.equal(stillPreserved?.name, "Edited during pull");
+    releaseRemotePull = () => followUpPullGate.resolve();
+    releaseRemotePull();
+
+    const followUp = await followUpDone.promise;
+    assert.equal(followUp.status, "conflict");
+    assert.ok(followUp.conflictProfileId);
+    assert.ok(followUp.conflictName);
+    assert.equal(backend.profiles.get(remoteId)?.summary.revision, 2);
+    const originalBundle = decodeProfileBundle(
+      (await base.pullProfile(remoteId)).bytes,
+    );
+    assert.equal(originalBundle.saves[0]?.slot.name, "Remote edit");
+    assert.equal(originalBundle.saves[0]?.studio.day, 2);
+    const conflictRemote = (await base.listProfiles()).find(
+      (entry) => entry.id !== remoteId,
+    );
+    assert.ok(conflictRemote);
+    assert.equal(conflictRemote.name, followUp.conflictName);
+    const conflictBundle = decodeProfileBundle(
+      (await base.pullProfile(conflictRemote.id)).bytes,
+    );
+    assert.equal(conflictBundle.saves[0]?.slot.name, "Edited during pull");
+    const conflictWs = await openWorkspace(
+      db1,
+      followUp.conflictProfileId as string,
+    );
+    const conflictRow = await db1.studioSaves.get(conflictWs.snapshot.save.id);
+    assert.equal(conflictRow?.name, "Edited during pull");
+    assert.equal(conflictWs.snapshot.studio.day, 1);
+    const originalWs = await openWorkspace(db1, promoted.id);
+    const originalRow = await db1.studioSaves.get(originalWs.snapshot.save.id);
+    assert.equal(originalRow?.name, "Remote edit");
+    assert.equal(originalWs.snapshot.studio.day, 2);
+    const settled = await engine1.syncProfile(promoted.id);
+    assert.equal(settled.status, "synced");
+  } finally {
+    releaseRemotePull();
+    for (const engine of engines) engine.dispose();
+    await cleanup(db1);
+    await cleanup(db2);
+  }
+});
+
+test("schedule during an in-flight push queues a second push after it settles", async () => {
+  const backend = new FakeBackend();
+  const base = new FakeTransport(backend);
+  const db = await openDb("schedule-inflight");
+  const engines: SyncEngine[] = [];
+  let releaseFirstPush = () => {};
+  const firstPushGate = deferred();
+  const firstPushStarted = deferred();
+  const followUpDone = deferred<SyncOutcome>();
+  try {
+    const ws = await openWorkspace(db, null);
+    const repo = new ProfileRepository(db);
+    const saveId = ws.snapshot.save.id;
+    const promoted = await promoteProfileToCloud(db, base, ws.profile.id);
+    const remoteId = promoted.cloudId as string;
+    await renameSave(db, promoted.id, saveId, "Edit A");
+    await repo.markDirty(promoted.id);
+
+    let pushes = 0;
+    const raced = Object.create(base) as SyncTransport;
+    raced.pushProfile = async (id, baseRevision, bytes) => {
+      pushes += 1;
+      if (pushes === 1) {
+        firstPushStarted.resolve();
+        await firstPushGate.promise;
+      }
+      return base.pushProfile(id, baseRevision, bytes);
+    };
+
+    let followUpSeen = false;
+    const engine = new SyncEngine(db, raced, {
+      debounceMs: 100000,
+      now: () => Date.UTC(2026, 11, 25, 18, 0),
+      onOutcome: (outcome) => {
+        if (!followUpSeen) {
+          followUpSeen = true;
+          followUpDone.resolve(outcome);
+        }
+      },
+    });
+    engines.push(engine);
+
+    const firstPromise = engine.syncProfile(promoted.id);
+    await firstPushStarted.promise;
+    await renameSave(db, promoted.id, saveId, "Edit B");
+    const previous = await repo.get(promoted.id);
+    await repo.markDirty(promoted.id, (previous?.updatedAt ?? 0) + 1_000_000);
+    engine.schedule(promoted.id);
+
+    releaseFirstPush = () => firstPushGate.resolve();
+    releaseFirstPush();
+    const first = await firstPromise;
+    assert.equal(first.status, "saved_locally");
+    assert.equal(first.profile.dirty, true);
+
+    const second = await followUpDone.promise;
+    assert.equal(second.status, "synced");
+    assert.equal(pushes, 2);
+    const final = await repo.get(promoted.id);
+    assert.equal(final?.dirty, false);
+    assert.equal(final?.baseRevision, 3);
+    const finalRemote = decodeProfileBundle(
+      (await base.pullProfile(remoteId)).bytes,
+    );
+    assert.equal(finalRemote.saves[0]?.slot.name, "Edit B");
+    assert.equal(backend.profiles.get(remoteId)?.summary.revision, 3);
+  } finally {
+    releaseFirstPush();
+    for (const engine of engines) engine.dispose();
     await cleanup(db);
   }
 });
