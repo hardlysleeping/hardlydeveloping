@@ -14,9 +14,8 @@ with TemporaryDirectory() as tmp:
          "--platform", "node", "--format", "esm", "--file", str(server)], cwd=root, check=True)
     with ZipFile(out, "w", ZIP_DEFLATED) as archive:
         archive.write(server, "play.mjs")
-        archive.write(dist / "index.html", "apps/game/dist/index.html")
-        for path in (dist / "_astro").iterdir():
-            if path.suffix in {".js", ".css"}:
+        for path in sorted(dist.rglob("*")):
+            if path.is_file():
                 archive.write(path, path.relative_to(root))
         for name in ["astro", "@astrojs/svelte", "svelte", "three", "fflate", "dexie"]:
             for path in (root / "node_modules" / name).glob("LICENSE*"):
