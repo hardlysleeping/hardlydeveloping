@@ -15,6 +15,7 @@
     "apps/game/src/**/*.ts",
     "tools/**/*.ts",
     "tests/**/*.ts",
-    "apps/gateway/**/*.ts"
+    "apps/gateway/**/*.ts",
+    "apps/cloud/**/*.ts"
   ]
 }
