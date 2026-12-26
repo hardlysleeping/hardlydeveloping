@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, type ComponentProps } from "svelte";
+  import DataPanel from "./DataPanel.svelte";
   import {
     DRAWER_PANELS,
     buildBoardModel,
@@ -35,6 +36,8 @@
     onexport: () => void;
     onsettings: (patch: Partial<DisplaySettings>) => void;
     exportLabel?: string;
+    onpanelchange?: (panel: DrawerPanelId) => void;
+    data?: ComponentProps<typeof DataPanel>;
   };
 
   let {
@@ -52,6 +55,8 @@
     onexport,
     onsettings,
     exportLabel = "Export ZIP",
+    onpanelchange,
+    data,
   }: Props = $props();
 
   const PIPELINE_LABELS: Readonly<Record<BoardStageId, string>> = {
@@ -88,6 +93,7 @@
   function selectPanel(id: DrawerPanelId) {
     activePanel = id;
     armedKey = null;
+    onpanelchange?.(id);
   }
 
   function handleTabKeydown(event: KeyboardEvent) {
@@ -646,6 +652,12 @@
             <p class="small muted">{modelStatus.costLabel}</p>
           </div>
         </section>
+      {:else if activePanel === "data"}
+        {#if data}
+          <DataPanel {...data} />
+        {:else}
+          <p class="muted small">Data is not ready yet.</p>
+        {/if}
       {/if}
     </div>
   </div>

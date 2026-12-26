@@ -141,20 +141,22 @@ function memoryStorage(options: { failWrites?: boolean } = {}) {
   return storage;
 }
 
-test("management drawer exposes exactly four panels and keyboard cycling", () => {
+test("management drawer exposes five panels with Data last and keyboard cycling wraps", () => {
   assert.deepEqual(
     DRAWER_PANELS.map((panel) => panel.id),
-    ["board", "decisions", "work", "settings"],
+    ["board", "decisions", "work", "settings", "data"],
   );
   assert.deepEqual(
     DRAWER_PANELS.map((panel) => panel.label),
-    ["Board", "Decisions", "Work", "Settings"],
+    ["Board", "Decisions", "Work", "Settings", "Data"],
   );
   assert.equal(panelForKey("board", "ArrowRight"), "decisions");
-  assert.equal(panelForKey("settings", "ArrowRight"), "board");
-  assert.equal(panelForKey("board", "ArrowLeft"), "settings");
+  assert.equal(panelForKey("settings", "ArrowRight"), "data");
+  assert.equal(panelForKey("data", "ArrowRight"), "board");
+  assert.equal(panelForKey("board", "ArrowLeft"), "data");
   assert.equal(panelForKey("work", "Home"), "board");
-  assert.equal(panelForKey("board", "End"), "settings");
+  assert.equal(panelForKey("board", "End"), "data");
+  assert.equal(panelForKey("data", "Home"), "board");
   assert.equal(panelForKey("work", "Enter"), "work");
   assert.equal(panelForKey("decisions", "Tab"), "decisions");
 });
@@ -818,4 +820,56 @@ test("drawer and stage wire room growth and ship feedback with opt-in sound", as
   assert.match(studioSource, /ROOM_PROPS/);
   assert.equal(studioSource.includes("new Audio("), false);
   assert.doesNotMatch(studioSource, /\.(mp3|wav|ogg|m4a)\b/i);
+});
+
+test("Data panel exposes profile, saves, backup, install hint and autosave labels", async () => {
+  const dataSource = await readFile(
+    new URL("../apps/game/src/lib/DataPanel.svelte", import.meta.url),
+    "utf8",
+  );
+  const drawerSource = await readFile(
+    new URL("../apps/game/src/lib/ManagementDrawer.svelte", import.meta.url),
+    "utf8",
+  );
+  const studioSource = await readFile(
+    new URL("../apps/game/src/lib/Studio.svelte", import.meta.url),
+    "utf8",
+  );
+  for (const label of [
+    "New profile",
+    "Rename profile",
+    "Delete profile",
+    "Switch to ",
+    "Active",
+    "New save",
+    "Rename",
+    "Delete",
+    "Switch",
+    "Export .hdsave",
+    "Import .hdsave",
+    "Export .hdprofile",
+    "Import .hdprofile",
+    "Install this app from your browser's Install option. On iPhone: Share → Add to Home Screen.",
+    "Saved locally · ",
+    "Nothing saved yet.",
+  ]) {
+    assert.ok(
+      dataSource.includes(label) ||
+        dataSource.replace(/\s+/g, " ").includes(label),
+      `DataPanel missing ${label}`,
+    );
+  }
+  assert.match(dataSource, /accept="\.hdsave"/);
+  assert.match(dataSource, /accept="\.hdprofile"/);
+  assert.match(dataSource, /formatBytes/);
+  assert.match(dataSource, /DataTransferRepository/);
+  assert.match(dataSource, /importSave\(/);
+  assert.match(dataSource, /importProfile\(/);
+  assert.match(drawerSource, /DataPanel/);
+  assert.match(drawerSource, /onpanelchange/);
+  assert.match(drawerSource, /"data"/);
+  assert.match(studioSource, /openWorkspace\(/);
+  assert.match(studioSource, /readActiveProfileId\(/);
+  assert.match(studioSource, /openProfileSaves\(/);
+  assert.match(studioSource, /lastSavedAt/);
 });

@@ -48,7 +48,14 @@
     enhancements,
   } from "../../../../packages/artifacts/src/directions.ts";
   import ManagementDrawer from "./ManagementDrawer.svelte";
-  import type { PackInput } from "./drawer.ts";
+  import type { DrawerPanelId, PackInput } from "./drawer.ts";
+  import { readActiveProfileId, writeActiveProfileId } from "./profiles.ts";
+  import {
+    openProfileSaves,
+    openWorkspace,
+    renameSave,
+    switchWorkspace,
+  } from "./workspace.ts";
   import {
     loadSettings,
     saveSettings,
@@ -86,7 +93,11 @@
   import {
     HardlyDatabase,
     PortfolioRepository,
+    ProfileRepository,
     StudioRepository,
+    type SaveSlotSummary,
+    type StoredProfile,
+    type StudioSnapshot,
   } from "../../../../packages/persistence/src/index.ts";
   import {
     artifactInput,
@@ -120,9 +131,17 @@
   const fallbackState = newStudio(42);
   const feedbackSound = createFeedbackSound();
 
-  let db: HardlyDatabase | null = null;
+  let db = $state.raw<HardlyDatabase | null>(null);
   let studioRepo: StudioRepository | null = null;
   let portfolio: PortfolioRepository | null = null;
+  let profilesRepo: ProfileRepository | null = null;
+  let profiles = $state.raw<StoredProfile[]>([]);
+  let activeProfileId = $state("");
+  let saves = $state.raw<SaveSlotSummary[]>([]);
+  let lastSavedAt = $state<number | null>(null);
+  const activeProfile = $derived(
+    profiles.find((item) => item.id === activeProfileId) ?? null,
+  );
 
   const dialogue = new DialogueController();
   let dialogueSnapshot = $state<DialogueSnapshot>(dialogue.snapshot);
@@ -852,24 +871,22 @@
     document.addEventListener("visibilitychange", onVisibility);
     (async () => {
       try {
-        db = new HardlyDatabase();
-        studioRepo = new StudioRepository(db);
-        portfolio = new PortfolioRepository(db);
-        const saves = await studioRepo.listSaves();
-        let snapshot = saves.length
-          ? saves[saves.length - 1]
-          : await studioRepo.createSave({ id: "save_main", seed: 42 });
+        const instance = new HardlyDatabase();
+        db = instance;
+        profilesRepo = new ProfileRepository(instance);
+        const workspace = await openWorkspace(
+          instance,
+          readActiveProfileId(),
+        );
         if (cancelled) return;
-        saveId = snapshot.save.id;
-        studio = snapshot.studio;
-        dialogue.setSave(saveId, snapshot.studio, session);
-        revision = snapshot.revision;
-        activePacks = snapshot.save.activePacks.map((pack) => ({
-          id: pack.id,
-          version: pack.version,
-          stateVersion: pack.stateVersion,
-        }));
-        restoreDraft();
+        studioRepo = workspace.studioRepo;
+        portfolio = workspace.portfolio;
+        profiles = workspace.profiles;
+        activeProfileId = workspace.profile.id;
+        writeActiveProfileId(workspace.profile.id);
+        saves = await openProfileSaves(instance, workspace.profile.id);
+        if (cancelled) return;
+        activateSnapshot(workspace.snapshot);
         initialized = true;
       } catch (reason) {
         loadError = reason instanceof Error ? reason.message : String(reason);
@@ -884,6 +901,92 @@
 
   function describeError(reason: unknown): string {
     return reason instanceof Error ? reason.message : String(reason);
+  }
+
+  function activateSnapshot(snapshot: StudioSnapshot, message = "") {
+    saveId = snapshot.save.id;
+    studio = snapshot.studio;
+    dialogue.setSave(saveId, snapshot.studio, session);
+    revision = snapshot.revision;
+    activePacks = snapshot.save.activePacks.map((pack) => ({
+      id: pack.id,
+      version: pack.version,
+      stateVersion: pack.stateVersion,
+    }));
+    resetChoice();
+    cityOpen = false;
+    pick = 0;
+    quickPace = "balanced";
+    selectedOptional = {};
+    moment = null;
+    loadedVersion = null;
+    cancelArmed = false;
+    popup = null;
+    design = null;
+    editText = "";
+    designStatus = "";
+    restoreDraft();
+    if (message) notice = message;
+  }
+
+  async function refreshDataLists() {
+    const instance = db;
+    const repo = profilesRepo;
+    const profileId = activeProfileId;
+    if (!instance || !repo || !profileId) return;
+    profiles = await repo.list();
+    saves = await openProfileSaves(instance, profileId);
+  }
+
+  function handleDrawerPanelChange(panel: DrawerPanelId) {
+    if (panel !== "data") return;
+    void refreshDataLists().catch((reason) => {
+      error = describeError(reason);
+    });
+  }
+
+  async function handleSwitchProfile(profileId: string) {
+    const instance = db;
+    if (!instance) throw Error("Data storage is not ready yet.");
+    const workspace = await switchWorkspace(instance, profileId);
+    studioRepo = workspace.studioRepo;
+    portfolio = workspace.portfolio;
+    profiles = workspace.profiles;
+    activeProfileId = workspace.profile.id;
+    writeActiveProfileId(workspace.profile.id);
+    activateSnapshot(
+      workspace.snapshot,
+      `Switched to ${workspace.profile.name}.`,
+    );
+    await refreshDataLists();
+  }
+
+  async function handleSwitchSave(targetSaveId: string) {
+    const repo = studioRepo;
+    const profilesRepoInstance = profilesRepo;
+    const profileId = activeProfileId;
+    if (!repo || !profilesRepoInstance || !profileId)
+      throw Error("No active workspace is open.");
+    const snapshot = await repo.getSave(targetSaveId);
+    if (!snapshot) throw Error(`Save ${targetSaveId} not found`);
+    await profilesRepoInstance.setActiveSave(profileId, targetSaveId);
+    const label =
+      saves.find((save) => save.id === targetSaveId)?.name ?? targetSaveId;
+    activateSnapshot(snapshot, `Switched to ${label}.`);
+    await refreshDataLists();
+  }
+
+  async function handleReloadWorkspace() {
+    const instance = db;
+    if (!instance) throw Error("Data storage is not ready yet.");
+    const workspace = await openWorkspace(instance, activeProfileId || null);
+    studioRepo = workspace.studioRepo;
+    portfolio = workspace.portfolio;
+    profiles = workspace.profiles;
+    activeProfileId = workspace.profile.id;
+    writeActiveProfileId(workspace.profile.id);
+    activateSnapshot(workspace.snapshot);
+    await refreshDataLists();
   }
 
   function updateSettings(patch: Partial<DisplaySettings>) {
@@ -1038,6 +1141,9 @@
       if (!quiet) showMoment(studio, snapshot.studio, action);
       studio = snapshot.studio;
       revision = snapshot.revision;
+      lastSavedAt = Date.now();
+      if (profilesRepo && activeProfileId)
+        await profilesRepo.setActiveSave(activeProfileId, saveId);
       if (action.type === "accept_contract" && action.originalTitle)
         cityOpen = false;
       if (
@@ -1238,16 +1344,21 @@
 
   async function startNewGame() {
     journal?.close();
+    const instance = db;
     const repo = studioRepo;
-    if (!repo || busy) return;
+    const profilesRepoInstance = profilesRepo;
+    const profileId = activeProfileId;
+    if (!instance || !repo || !profilesRepoInstance || !profileId || busy)
+      return;
     busy = true;
     error = "";
     notice = "";
     try {
-      const saves = await repo.listSaves();
-      let index = saves.length + 1;
+      const allRows = await instance.studioSaves.toArray();
+      const profileSaves = await repo.listSaves();
+      let index = profileSaves.length + 1;
       let nextId = `save_${index}`;
-      while (saves.some((item) => item.save.id === nextId)) {
+      while (allRows.some((row) => row.id === nextId)) {
         index += 1;
         nextId = `save_${index}`;
       }
@@ -1255,25 +1366,14 @@
         id: nextId,
         seed: 42 + index,
       });
-      saveId = snapshot.save.id;
-      studio = snapshot.studio;
-      dialogue.setSave(saveId, snapshot.studio, session);
-      revision = snapshot.revision;
-      activePacks = snapshot.save.activePacks.map((pack) => ({
-        id: pack.id,
-        version: pack.version,
-        stateVersion: pack.stateVersion,
-      }));
-      resetChoice();
-      cityOpen = false;
-      pick = 0;
-      quickPace = "balanced";
-      selectedOptional = {};
-      moment = null;
-      loadedVersion = null;
-      cancelArmed = false;
-      popup = null;
-      notice = "Started a new studio save. Your portfolio is kept.";
+      await renameSave(instance, profileId, nextId, `Save ${index}`);
+      await profilesRepoInstance.setActiveSave(profileId, nextId);
+      activateSnapshot(
+        snapshot,
+        "Started a new studio save. Your portfolio is kept.",
+      );
+      lastSavedAt = Date.now();
+      await refreshDataLists();
     } catch (reason) {
       error = describeError(reason);
     } finally {
@@ -3527,6 +3627,26 @@
         onexport={()=>exportZip()}
         onsettings={updateSettings}
         exportLabel={project?.status === "delivered" ? "Download ZIP again" : "Export ZIP"}
+        onpanelchange={handleDrawerPanelChange}
+        data={{
+          db,
+          profile: activeProfile,
+          profiles,
+          saves,
+          lastSavedAt,
+          busy,
+          onerror: (message: string) => {
+            error = message;
+          },
+          onnotice: (message: string) => {
+            notice = message;
+          },
+          onswitchprofile: handleSwitchProfile,
+          onswitchsave: handleSwitchSave,
+          onnewsave: startNewGame,
+          onchanged: refreshDataLists,
+          onreload: handleReloadWorkspace,
+        }}
       />
     </div>
   {/if}
