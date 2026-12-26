@@ -317,6 +317,50 @@ test("login errors are generic, logout invalidates, expiry and rate limit work",
   assert.equal((await attempt()).status, 401);
 });
 
+test("trustProxy rate limit keys on the left-most X-Forwarded-For client", async (t) => {
+  const cloud = await startCloud(t, {
+    rateLimit: { maxAttempts: 1, windowMs: 60_000 },
+    trustProxy: true,
+  });
+  const attempt = (forwarded?: string) =>
+    cloud.post(
+      "/api/auth/login",
+      { email: "nobody@example.com", password: "wrong-enough-1" },
+      undefined,
+      forwarded === undefined
+        ? {}
+        : { headers: { "X-Forwarded-For": forwarded } },
+    );
+  assert.equal((await attempt("203.0.113.10")).status, 401);
+  assert.equal((await attempt("203.0.113.10")).status, 429);
+  assert.equal((await attempt(" , 203.0.113.11 , 10.0.0.2")).status, 401);
+  assert.equal((await attempt(" , 203.0.113.11 , 10.0.0.2")).status, 429);
+  assert.equal((await attempt()).status, 401);
+  assert.equal((await attempt("")).status, 429);
+});
+
+test("rate limit ignores X-Forwarded-For without trustProxy", async (t) => {
+  const variants: Array<Partial<CloudServerOptions>> = [
+    {},
+    { trustProxy: false },
+  ];
+  for (const options of variants) {
+    const cloud = await startCloud(t, {
+      ...options,
+      rateLimit: { maxAttempts: 1, windowMs: 60_000 },
+    });
+    const attempt = (forwarded: string) =>
+      cloud.post(
+        "/api/auth/login",
+        { email: "nobody@example.com", password: "wrong-enough-1" },
+        undefined,
+        { headers: { "X-Forwarded-For": forwarded } },
+      );
+    assert.equal((await attempt("203.0.113.20")).status, 401);
+    assert.equal((await attempt("203.0.113.21")).status, 429);
+  }
+});
+
 test("CSRF origin/content type checks, no dialogue route, no provider env", async (t) => {
   const cloud = await startCloud(t);
   const body = { email: "d@example.com", password: "long-enough-1" };

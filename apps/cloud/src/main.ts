@@ -18,13 +18,24 @@ function parseBoolean(value: string | undefined): boolean | undefined {
   throw new Error("COOKIE_SECURE must be true or false.");
 }
 
+function parseTrustProxy(value: string | undefined): boolean {
+  const raw = value?.trim().toLowerCase();
+  return raw === "1" || raw === "true";
+}
+
 if (import.meta.main) {
   assertNoProviderEnv(process.env);
   const port = parsePort(process.env.PORT);
   const dataDir = process.env.DATA_DIR?.trim() || "/data";
   const publicOrigin = process.env.PUBLIC_ORIGIN?.trim() || undefined;
   const secureCookies = parseBoolean(process.env.COOKIE_SECURE);
-  const cloud = createCloudServer({ dataDir, publicOrigin, secureCookies });
+  const trustProxy = parseTrustProxy(process.env.TRUST_PROXY);
+  const cloud = createCloudServer({
+    dataDir,
+    publicOrigin,
+    secureCookies,
+    trustProxy,
+  });
   cloud.server.listen(port, () => {
     console.log("HardlyDeveloping hosted server listening on port " + port);
   });

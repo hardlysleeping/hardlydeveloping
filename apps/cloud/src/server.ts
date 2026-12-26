@@ -36,6 +36,7 @@ export interface CloudServerOptions {
   distDir?: string;
   publicOrigin?: string;
   secureCookies?: boolean;
+  trustProxy?: boolean;
   now?: () => number;
   rateLimit?: RateLimitOptions;
 }
@@ -58,6 +59,20 @@ function sameOrigin(
   if (typeof host !== "string" || !host) return false;
   const scheme = secure ? "https" : "http";
   return origin === `${scheme}://${host}`;
+}
+
+function clientAddress(req: IncomingMessage, trustProxy: boolean): string {
+  if (trustProxy) {
+    const forwarded = req.headers["x-forwarded-for"];
+    const raw = Array.isArray(forwarded) ? forwarded.join(",") : forwarded;
+    if (typeof raw === "string") {
+      for (const part of raw.split(",")) {
+        const address = part.trim();
+        if (address) return address;
+      }
+    }
+  }
+  return req.socket.remoteAddress ?? "unknown";
 }
 
 function parseSessionToken(req: IncomingMessage): string | undefined {
@@ -167,6 +182,7 @@ export function createCloudServer(
   const secure =
     options.secureCookies === true ||
     Boolean(configuredOrigin?.toLowerCase().startsWith("https://"));
+  const trustProxy = options.trustProxy === true;
   const rateLimit = {
     maxAttempts:
       options.rateLimit?.maxAttempts ?? DEFAULT_RATE_LIMIT.maxAttempts,
@@ -180,7 +196,7 @@ export function createCloudServer(
 
   const rateBuckets = new Map<string, { windowStart: number; count: number }>();
   const rateLimited = (req: IncomingMessage, nowMs: number) => {
-    const ip = req.socket.remoteAddress ?? "unknown";
+    const ip = clientAddress(req, trustProxy);
     let bucket = rateBuckets.get(ip);
     if (
       !bucket ||
