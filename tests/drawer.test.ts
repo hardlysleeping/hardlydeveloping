@@ -865,6 +865,14 @@ test("Data panel exposes profile, saves, backup, install hint and autosave label
   assert.match(dataSource, /DataTransferRepository/);
   assert.match(dataSource, /importSave\(/);
   assert.match(dataSource, /importProfile\(/);
+  assert.match(dataSource, /error\?: string/);
+  assert.match(dataSource, /notice\?: string/);
+  assert.match(dataSource, /role="alert"[^>]*>\{error\}/);
+  assert.match(dataSource, /role="status"[^>]*>\{notice\}/);
+  assert.match(
+    studioSource,
+    /data=\{\{[\s\S]*?\n\s*error,\n\s*notice,/,
+  );
   assert.match(drawerSource, /DataPanel/);
   assert.match(drawerSource, /onpanelchange/);
   assert.match(drawerSource, /"data"/);

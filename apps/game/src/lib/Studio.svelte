@@ -3635,6 +3635,8 @@
           saves,
           lastSavedAt,
           busy,
+          error,
+          notice,
           onerror: (message: string) => {
             error = message;
           },

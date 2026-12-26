@@ -15,6 +15,8 @@
     saves?: SaveSlotSummary[];
     lastSavedAt?: number | null;
     busy?: boolean;
+    error?: string;
+    notice?: string;
     onerror?: (message: string) => void;
     onnotice?: (message: string) => void;
     onswitchprofile?: (profileId: string) => void | Promise<void>;
@@ -32,6 +34,8 @@
     saves = [],
     lastSavedAt = null,
     busy = false,
+    error = "",
+    notice = "",
     onerror,
     onnotice,
     onswitchprofile,
@@ -285,6 +289,12 @@
 </script>
 
 <div class="data-panel">
+  {#if error}
+    <p class="error" role="alert">{error}</p>
+  {/if}
+  {#if notice}
+    <p class="notice" role="status">{notice}</p>
+  {/if}
   {#if !db || !profile}
     <p class="muted small">Data is not ready yet.</p>
   {:else}
@@ -601,6 +611,23 @@
     border-radius: var(--radius-control);
     padding: 8px 10px;
     background: var(--panel);
+    color: var(--panel-fg);
+    overflow-wrap: anywhere;
+  }
+  .error {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid #b23f2a;
+    border-radius: var(--radius-control);
+    color: #7c2418;
+    background: #fff2ed;
+    overflow-wrap: anywhere;
+  }
+  .notice {
+    margin: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--accent);
+    border-radius: var(--radius-control);
     color: var(--panel-fg);
     overflow-wrap: anywhere;
   }
