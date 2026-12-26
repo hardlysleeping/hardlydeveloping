@@ -2376,6 +2376,72 @@
     "status": "Done",
     "starter": "Shipped",
     "order": 136
+  },
+  {
+    "id": "HS-137",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Persistence",
+    "title": "Add local profiles, compact saves and the Data manager",
+    "depends": [
+      "HS-136"
+    ],
+    "work": "Dexie v3 profile-scoped saves/artifacts/versions with migration into a default local Player 1; compact gzip .hdsave/.hdprofile bundles without replay log, secret-scanned, size-capped and transactionally imported; Data tab manages profiles, saves, backups and visible autosave status.",
+    "accept": "Migration preserves existing saves and portfolio; profiles isolate their data; exports/imports round-trip with collision remapping and reject malformed/secret/oversize inputs without writes; Data tab works offline at desktop and phone sizes; representative mid-game profile bundle measures 10,839 raw to 4,113 gzip bytes.",
+    "area": "packages/persistence + packages/contracts + apps/game + tests",
+    "status": "Done",
+    "starter": "Shipped",
+    "order": 137
+  },
+  {
+    "id": "HS-138",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Platform",
+    "title": "Package the web build as an installable offline PWA",
+    "depends": [
+      "HS-136"
+    ],
+    "work": "Manifest and generated icons, post-build precaching service worker with navigation fallback and /api bypass, shared static file resolver/headers for local and hosted servers, and production worker registration.",
+    "accept": "Built app links the manifest and registers sw.js; the precache list covers the shell/assets/icons; old caches are deleted; offline reload boots the cached shell with IndexedDB saves and local play; /api/* is never cached; desktop and phone layouts stay clean.",
+    "area": "tools + apps/game + apps/gateway + tests",
+    "status": "Done",
+    "starter": "Shipped",
+    "order": 138
+  },
+  {
+    "id": "HS-139",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Platform",
+    "title": "Serve hosted accounts, profile sync and the deployment artifact",
+    "depends": [
+      "HS-136"
+    ],
+    "work": "Same-origin Node 24 server on node:sqlite with scrypt accounts, hashed 30-day session cookies, rate limiting and provider-env refusal, profile CRUD and gzip bundle sync with revision CAS and caps, static serving, Dockerfile/compose and hosted docs.",
+    "accept": "Open signup/login/logout/me and password-confirmed account deletion cascade correctly; profile mutations enforce ownership; a wrong base revision returns 409 with no write; malformed/secret/oversize/bomb inputs fail before writes; the hosted server has no provider keys or /api/dialogue; compose config parses.",
+    "area": "apps/cloud + docs + tests",
+    "status": "Done",
+    "starter": "Shipped",
+    "order": 139
+  },
+  {
+    "id": "HS-140",
+    "milestone": "M1",
+    "priority": "P0",
+    "epic": "Platform",
+    "title": "Sync cloud profiles with conflict copies and prove the full journey",
+    "depends": [
+      "HS-137",
+      "HS-138",
+      "HS-139"
+    ],
+    "work": "Client sync engine with debounced push, clean pull, login/online/focus/visibility triggers, keep-both conflict copies, offline retry and logout/delete cache cleanup; Account UI and an end-to-end Playwright journey across desktop and phone.",
+    "accept": "Accounts upload and reach Synced; a second device signs in and sees the same state; offline reload plays locally showing Offline — saved locally; a revision conflict keeps both saves as original plus a named copy; export/import, profile/save management, sign-out/in and account deletion preserve local-only profiles; tests/accounts.py passes with zero /api/dialogue calls and the Data tab has no overflow with 44px/16px phone controls.",
+    "area": "apps/game + apps/cloud + tests + docs",
+    "status": "Done",
+    "starter": "Shipped",
+    "order": 140
   }
 ]</script><script>
 const $=id=>document.getElementById(id),items=JSON.parse($('data').textContent),key='hs.board.v2.107',stages=['Foundation','First contract','Real product pipeline','Studio and market','Release','Expansions','Long-term systems'],states=['Backlog','Ready','In progress','Review','Blocked','Done']

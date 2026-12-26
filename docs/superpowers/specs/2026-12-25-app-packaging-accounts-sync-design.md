@@ -1,13 +1,13 @@
 # HardlyDeveloping app packaging, profiles, accounts and cross-device saves — design
 
 - Date: 2026-12-25
-- Status: approved — Q11 A; implementation plan at
+- Status: implemented and verified — 2026-12-25; implementation plan at
   `docs/superpowers/plans/2026-12-25-app-packaging-accounts-sync.md`
 - Choices: Q8 A (offline-first + hosted sync), Q9 A (installable PWA only),
   Q10 A (open signup, local dialogue only)
 - Size: program — local data, PWA shell, hosted service, client sync
-- Proposed tickets: HS-137 local data, HS-138 PWA shell, HS-139 hosted server,
-  HS-140 sync client and end-to-end proof
+- Tickets: HS-137 local data, HS-138 PWA shell, HS-139 hosted server,
+  HS-140 sync client and end-to-end proof (all Done)
 
 ## Intent
 
@@ -246,6 +246,14 @@ AI routes/keys enabled and has no code path to call a model.
 - **Commands at the end:** `npm test`, `npm run check`, `npm run build`,
   `npm run format:check`, the browser journeys. Zero provider calls/spend and
   no real VPS/data writes.
+
+## Measured results (2026-12-25)
+
+- **Unit, types, build, format:** `npm test` 271/271 pass; `npm run check` exit 0; `npm run build` exit 0 (existing Three.js chunk-size warning only); `npm run format:check` exit 0.
+- **Browser journey (Chromium):** `tests/accounts.py` passed at desktop 1280×900 and phone 390×844 against `createCloudServer` on an ephemeral `127.0.0.1` port with a temporary `DATA_DIR`. It recorded 67 network requests and zero `/api/dialogue` calls, and proved account signup, upload, autosave `Saved locally` → `Synced`, reload persistence, phone sign-in and cloud switch with identical day/cash, service-worker offline reload and local play (`Offline — saved locally`), a keep-both revision conflict copy, `.hdsave`/`.hdprofile` export and import, profile/save switch/rename/delete with confirmations, a local-only profile surviving sign-out/sign-in, account deletion keeping local profiles, and Data-tab no-overflow plus 44 px phone controls / 16 px fields. `tests/mobile.py` and `tests/dialogue.py` stay green.
+- **Compact saves/profile bundles:** representative mid-game profile bundle JSON (with artifact/version records, no replay log) measured at 10,839 raw bytes → 4,113 gzip bytes from `tests/transfer.test.ts`; format validation, secret scan, 2 MiB compressed / 8 MiB decoded caps and transactional import/rollback are covered there and in `tests/cloud-sync.test.ts`.
+- **Built PWA output:** service worker build `28610285e039` precaches 11 entries. Measured raw → gzip bytes: `index.html` 6,398 → 2,673; `Studio` JS 563,453 → 183,742; `Studio` CSS 96,964 → 16,514; `three.module` JS 753,094 → 188,288; `sw.js` 1,439 → 642; `manifest.webmanifest` 550 → 246; icons 1,152 / 6,486 / 4,460 raw bytes.
+- **Hosted container artifact:** `docker compose -f apps/cloud/compose.yaml config` parsed cleanly; the Docker image itself was not built or run in this environment, so container runtime remains unverified here.
 
 ## Out of scope / limits
 
